@@ -1,6 +1,7 @@
 package geo_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -244,4 +246,119 @@ func destination(lat, lon, bearing, distance float64) (float64, float64) {
 	lat2 := math.Asin(math.Sin(lat1)*math.Cos(angle) + math.Cos(lat1)*math.Sin(angle)*math.Cos(theta))
 	lon2 := lon1 + math.Atan2(math.Sin(theta)*math.Sin(angle)*math.Cos(lat1), math.Cos(angle)-math.Sin(lat1)*math.Sin(lat2))
 	return lat2 / radians, lon2 / radians
+}
+
+// newGrid returns the search tool, with a fake Nominatim server which has a
+// place every spacing degrees around the point, and returns those in a
+// viewbox, the furthest from its centre first, up to the limit, as Nominatim
+// ranks them by how well known they are, not how near. It also returns the
+// queries the server received
+func newGrid(t *testing.T, spacing float64) (llm.Tool, *[]url.Values) {
+	t.Helper()
+	type cell struct{ lat, lon float64 }
+	var grid []cell
+	for i := -100; i <= 100; i++ {
+		for j := -100; j <= 100; j++ {
+			grid = append(grid, cell{pointLat + float64(i)*spacing, pointLon + float64(j)*spacing*1.6})
+		}
+	}
+	var queries []url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		queries = append(queries, query)
+		box := viewbox(t, query.Get("viewbox"))
+		limit, err := strconv.Atoi(query.Get("limit"))
+		require.NoError(t, err)
+		var inside []int
+		for i, c := range grid {
+			if c.lon >= box[0] && c.lon <= box[2] && c.lat >= box[1] && c.lat <= box[3] {
+				inside = append(inside, i)
+			}
+		}
+		centre := func(i int) float64 {
+			return math.Hypot(grid[i].lat-(box[1]+box[3])/2, grid[i].lon-(box[0]+box[2])/2)
+		}
+		slices.SortStableFunc(inside, func(a, b int) int { return cmp.Compare(centre(b), centre(a)) })
+		if len(inside) > limit {
+			inside = inside[:limit]
+		}
+		var places []string
+		for _, i := range inside {
+			places = append(places, fmt.Sprintf(`{"osm_type":"node","osm_id":%d,"lat":"%v","lon":"%v","category":"amenity","type":"cafe","name":"%d","display_name":"%d, Berlin"}`, i, grid[i].lat, grid[i].lon, i, i))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte("[" + strings.Join(places, ",") + "]"))
+	}))
+	t.Cleanup(server.Close)
+
+	ns, err := geo.New(server.URL, client.OptRateLimit(0))
+	require.NoError(t, err)
+	for _, tool := range ns.Tools() {
+		if tool.Name() == "search" {
+			return tool, &queries
+		}
+	}
+	t.Fatal("no search tool")
+	return nil, nil
+}
+
+func TestNarrow(t *testing.T) {
+	distances := func(result geo.Result) []float64 {
+		var distances []float64
+		for _, place := range result.Places {
+			require.NotNil(t, place.Distance)
+			distances = append(distances, *place.Distance)
+		}
+		return distances
+	}
+
+	t.Run("Sparse", func(t *testing.T) {
+		// Fewer than Nominatim's most within the radius, so one search has
+		// them all, and the nearest are certain
+		tool, queries := newGrid(t, 0.005)
+		result, err := run(t, tool, `{"query":"cafe","near":{"lat":52.52,"lon":13.405},"radius":1.5,"limit":3}`)
+		require.NoError(t, err)
+		assert.True(t, result.Complete)
+		assert.Len(t, *queries, 1)
+		assert.Equal(t, []float64{0, 0.54, 0.54}, distances(result))
+	})
+
+	t.Run("Dense", func(t *testing.T) {
+		// Hundreds within the radius, so the area is narrowed until one has
+		// them all, and the nearest are certain
+		tool, queries := newGrid(t, 0.0005)
+		result, err := run(t, tool, `{"query":"cafe","near":{"lat":52.52,"lon":13.405},"radius":1.5,"limit":5}`)
+		require.NoError(t, err)
+		assert.Len(t, *queries, 3)
+		assert.True(t, result.Complete)
+		assert.Equal(t, []float64{0, 0.05, 0.05, 0.06, 0.06}, distances(result))
+	})
+
+	t.Run("Beyond", func(t *testing.T) {
+		// The smallest area has fewer than the limit, so the rest are some
+		// of those beyond it, and the nearest aren't certain, though those
+		// within it are
+		tool, _ := newGrid(t, 0.0005)
+		result, err := run(t, tool, `{"query":"cafe","near":{"lat":52.52,"lon":13.405},"radius":1.5,"limit":10}`)
+		require.NoError(t, err)
+		assert.False(t, result.Complete)
+		require.Len(t, result.Places, 10)
+		assert.Equal(t, []float64{0, 0.05, 0.05, 0.06, 0.06}, distances(result)[:5])
+		refs := make(map[string]bool)
+		for _, place := range result.Places {
+			assert.False(t, refs[place.Ref], "once each")
+			refs[place.Ref] = true
+		}
+	})
+
+	t.Run("Crowded", func(t *testing.T) {
+		// Even the smallest area has more than Nominatim returns, so three
+		// searches, and the nearest aren't certain
+		tool, queries := newGrid(t, 0.00002)
+		result, err := run(t, tool, `{"query":"cafe","near":{"lat":52.52,"lon":13.405},"radius":0.5,"limit":5}`)
+		require.NoError(t, err)
+		assert.Len(t, *queries, 3)
+		assert.False(t, result.Complete)
+		assert.Len(t, result.Places, 5)
+	})
 }
