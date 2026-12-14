@@ -99,8 +99,7 @@ func (runner *RunServer) Run(ctx server.Cmd) error {
 	ctx.Logger().InfoContext(ctx.Context(), "starting server", "name", ctx.Name(), "version", ctx.Version())
 
 	// The sessions are kept in a database, in the directory of the
-	// command's defaults, with those which the defaults, and files, had,
-	// moved to it
+	// command's defaults
 	dir, err := serverDir(ctx)
 	if err != nil {
 		return err
@@ -108,9 +107,6 @@ func (runner *RunServer) Run(ctx server.Cmd) error {
 		return err
 	}
 	return runner.Session.WithSqliteStore(ctx, filepath.Join(dir, sessionsFile), func(sessions session.Store) error {
-		if err := migrateSessions(ctx.Context(), ctx.Logger(), ctx, dir, sessions); err != nil {
-			return err
-		}
 		return runner.run(ctx, sessions)
 	})
 }

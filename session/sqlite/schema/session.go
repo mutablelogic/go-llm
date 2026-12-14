@@ -101,12 +101,7 @@ func (req SessionListRequest) Select(bind *sqlite.Bind, op sqlite.Op) (string, e
 	}
 
 	// All of them, from the offset, when there's no limit
-	switch {
-	case req.Limit != nil:
-		bind.Set("offsetlimit", fmt.Sprintf("LIMIT %d OFFSET %d", *req.Limit, req.Offset))
-	case req.Offset > 0:
-		bind.Set("offsetlimit", fmt.Sprintf("LIMIT -1 OFFSET %d", req.Offset))
-	}
+	bind.Set("offsetlimit", offsetLimit(fmt.Sprint(req.Offset), req.Limit))
 	return bind.Query("session.list"), nil
 }
 

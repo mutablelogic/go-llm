@@ -108,37 +108,12 @@ func (r *Registry) ListSessionMessages(ctx context.Context, id uuid.UUID, req sc
 	if r.sessionStore == nil {
 		return nil, errNoSessionStore
 	}
-	session, err := r.sessionStore.Get(ctx, id)
+	// The store reads only the messages which are listed
+	list, err := r.sessionStore.ListMessages(ctx, id, req)
 	if err != nil {
 		return nil, err
 	}
-	messages := session.Messages
-	if req.Context {
-		messages = messages[contextStart(messages):]
-	}
-	body := make([]providerschema.Message, 0, len(messages))
-	for _, message := range messages {
-		if req.Role == "" || message.Role() == req.Role {
-			body = append(body, message)
-		}
-	}
-
-	// From the offset, or, when it's negative, that many from the end
-	count := len(body)
-	offset := req.Offset
-	if offset < 0 {
-		offset = max(count+offset, 0)
-	}
-	offset = min(offset, count)
-	body = body[offset:]
-	if req.Limit != nil && *req.Limit < uint(len(body)) {
-		// Compared unsigned, so a limit which is more than an int doesn't
-		// overflow
-		body = body[:*req.Limit]
-	}
-	list := &schema.MessageList{MessageListRequest: req, Count: uint(count), Body: body}
-	list.Offset = offset
-	return list, nil
+	return &list, nil
 }
 
 // ListSessions returns the sessions, without their messages, most recently

@@ -1,6 +1,7 @@
 //go:build !client
 
-// Package cmd has the sessions' flags for the server, and opens their store
+// Package cmd has the sessions' flags for the server, and opens their store,
+// a SQLite database
 package cmd
 
 import (
@@ -12,7 +13,6 @@ import (
 	// Packages
 	registry "github.com/mutablelogic/go-llm/registry"
 	session "github.com/mutablelogic/go-llm/session"
-	file "github.com/mutablelogic/go-llm/session/file"
 	sqlite "github.com/mutablelogic/go-llm/session/sqlite"
 	server "github.com/mutablelogic/go-server"
 )
@@ -36,19 +36,6 @@ type Flags struct {
 // with a heartbeat
 func (flags Flags) Opt(keep func(context.Context, uuid.UUID) (bool, error)) registry.Opt {
 	return registry.WithSessionRetention(flags.Retention, keep)
-}
-
-// WithFileStore opens the store of the sessions in the directory, as a file
-// of each session, which is created when it doesn't exist, and then calls
-// the function with it, returning any error. It will be deprecated, with
-// the file store, once sessions are moved to SQLite: use WithSqliteStore.
-func (flags Flags) WithFileStore(ctx server.Cmd, dir string, fn func(session.Store) error) error {
-	store, err := file.New(dir)
-	if err != nil {
-		return err
-	}
-	ctx.Logger().InfoContext(ctx.Context(), "session store", "dir", dir)
-	return fn(store)
 }
 
 // WithSqliteStore opens the store of the sessions in the SQLite database of
