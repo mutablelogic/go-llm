@@ -130,6 +130,59 @@ func Store(t *testing.T, newStore func(t *testing.T) session.Store) {
 		}
 	})
 
+	t.Run("ListMessages", func(t *testing.T) {
+		// A session's messages are listed as session.Messages lists them, of
+		// the role, of the context, which starts at the last marker whose
+		// summary was written, from the offset, or from the end, and at most
+		// the limit of them
+		store := newStore(t)
+		s, err := store.Create(ctx, uuid.Nil(), Meta())
+		require.NoError(t, err)
+		s.Messages = append(s.Messages, Messages("a", "b", "c")...)
+		s.Messages = append(s.Messages, marker(providerschema.MarkerSummarized))
+		s.Messages = append(s.Messages, Messages("d", "e")...)
+		s.Messages = append(s.Messages, marker(providerschema.MarkerSummarized))
+		s.Messages = append(s.Messages, Messages("f", "g", "h", "i")...)
+		s.Messages = append(s.Messages, marker(providerschema.MarkerFailed), marker(providerschema.MarkerPending))
+		s.Messages = append(s.Messages, Messages("j")...)
+		s, err = store.Put(ctx, s)
+		require.NoError(t, err)
+
+		for _, role := range []string{"", "user", "assistant", "context", "tool"} {
+			for _, context := range []bool{false, true} {
+				for _, offset := range []int{0, 1, 3, 20, -1, -3, -20} {
+					for _, limit := range []*uint{nil, types.Ptr(uint(0)), types.Ptr(uint(2)), types.Ptr(uint(100)), types.Ptr(^uint(0))} {
+						req := schema.MessageListRequest{Role: role, Context: context, Offset: offset, Limit: limit}
+						want := session.Messages(s.Messages, req)
+						got, err := store.ListMessages(ctx, s.ID, req)
+						require.NoError(t, err, req.String())
+						assert.Equal(t, want.Count, got.Count, req.String())
+						assert.Equal(t, want.Offset, got.Offset, req.String())
+						assert.Equal(t, textsOf(want.Body), textsOf(got.Body), req.String())
+					}
+				}
+			}
+		}
+
+		// The context starts at the last marker whose summary was written
+		got, err := store.ListMessages(ctx, s.ID, schema.MessageListRequest{Context: true})
+		require.NoError(t, err)
+		assert.Equal(t, uint(8), got.Count)
+		require.NotNil(t, got.Body[0].Marker)
+		assert.Equal(t, providerschema.MarkerSummarized, got.Body[0].Marker.Status)
+
+		// A marker whose summary is written later starts the context then
+		s.Messages[len(s.Messages)-2].Marker.Status = providerschema.MarkerSummarized
+		s, err = store.Put(ctx, s)
+		require.NoError(t, err)
+		got, err = store.ListMessages(ctx, s.ID, schema.MessageListRequest{Context: true})
+		require.NoError(t, err)
+		assert.Equal(t, uint(2), got.Count)
+
+		_, err = store.ListMessages(ctx, uuid.New(), schema.MessageListRequest{})
+		assert.ErrorIs(t, err, llm.ErrNotFound)
+	})
+
 	t.Run("List", func(t *testing.T) {
 		// Sessions are listed without their messages, most recently modified
 		// first, from the offset, and at most the limit of them
@@ -163,6 +216,10 @@ func Store(t *testing.T, newStore func(t *testing.T) session.Store) {
 		assert.Equal(t, uint(3), page.Count)
 		require.Len(t, page.Body, 1)
 		assert.Equal(t, ids[2], page.Body[0].ID)
+
+		huge, err := store.List(ctx, schema.SessionListRequest{Limit: types.Ptr(^uint(0))})
+		require.NoError(t, err)
+		assert.Len(t, huge.Body, 3, "a limit which is more than an int is all of them")
 
 		rest, err := store.List(ctx, schema.SessionListRequest{Offset: 2})
 		require.NoError(t, err)
@@ -268,11 +325,20 @@ func Messages(texts ...string) []providerschema.Message {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
 
-// textsOf returns the texts of the messages
+// marker returns a marker of the status, of the context role
+func marker(status providerschema.MarkerStatus) providerschema.Message {
+	return providerschema.Message{MessageMeta: providerschema.MessageMeta{Sender: "context"}, Marker: &providerschema.Marker{ID: uuid.New(), Reason: "asked", Status: status}}
+}
+
+// textsOf returns the texts of the messages, and of markers, their status
 func textsOf(messages []providerschema.Message) []string {
 	texts := make([]string, 0, len(messages))
 	for _, message := range messages {
-		texts = append(texts, message.Text())
+		if message.Marker != nil {
+			texts = append(texts, "marker:"+string(message.Marker.Status))
+		} else {
+			texts = append(texts, message.Text())
+		}
 	}
 	return texts
 }

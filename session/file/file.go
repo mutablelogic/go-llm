@@ -1,7 +1,9 @@
 // Package file is a store of the registry's sessions in a directory, of a
 // file of each session, with its messages, as JSON. It's kept so sessions
-// are moved from it to the SQLite store, and will be deprecated once they
-// have been, in favour of package sqlite.
+// are moved from it to the SQLite store.
+//
+// Deprecated: use package sqlite, whose sessions are listed, and whose
+// messages are paged, without reading every message.
 package file
 
 import (
@@ -105,6 +107,19 @@ func (s *Store) Exists(_ context.Context, id uuid.UUID) error {
 		return llm.ErrNotFound.Withf("session %q", id)
 	}
 	return err
+}
+
+// ListMessages returns the session's messages which the request selects,
+// as session.Messages does, of its file, which is read in full. Returns
+// ErrNotFound when there's no session.
+func (s *Store) ListMessages(_ context.Context, id uuid.UUID, req schema.MessageListRequest) (schema.MessageList, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, err := s.read(id)
+	if err != nil {
+		return schema.MessageList{}, err
+	}
+	return session.Messages(existing.Messages, req), nil
 }
 
 // IDs returns the identifiers of the sessions, of the names of their files,

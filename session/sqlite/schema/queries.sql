@@ -41,7 +41,24 @@ RETURNING id, serial, created_at, modified_at, meta, forgotten, usage;
 SELECT seq, hash FROM message WHERE session = @session ORDER BY seq
 
 -- message.create
-INSERT INTO message (session, seq, hash, message) VALUES (@session, @seq, @hash, @message);
+INSERT INTO message (session, seq, hash, message, role, summarized) VALUES (@session, @seq, @hash, @message, @role, @summarized);
+
+-- message.context
+-- Where a session's context starts: its last marker whose summary was
+-- written, or its first message
+SELECT coalesce(max(seq), 0) FROM message WHERE session = @session AND summarized;
+
+-- message.count
+-- How many of a session's messages there are, from the position, of the
+-- role, when there's one
+SELECT COUNT(*) FROM message WHERE session = @session AND seq >= @from AND (@role = '' OR role = @role);
+
+-- message.list
+-- A session's messages, from the position, of the role, when there's one,
+-- in their order
+SELECT message FROM message
+WHERE session = @session AND seq >= @from AND (@role = '' OR role = @role)
+ORDER BY seq
 
 -- message.truncate
 -- A session's messages, from the position

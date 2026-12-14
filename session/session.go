@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	// Packages
+	providerschema "github.com/mutablelogic/go-llm/provider/schema"
 	schema "github.com/mutablelogic/go-llm/registry/schema"
 	eventschema "github.com/mutablelogic/go-server/broadcaster/schema"
 )
@@ -35,6 +36,11 @@ type Store interface {
 	// cheap however long the session is
 	Exists(ctx context.Context, id uuid.UUID) error
 
+	// ListMessages returns the session's messages which the request
+	// selects, as Messages does, without reading those it doesn't. Returns
+	// ErrNotFound when there's no session.
+	ListMessages(ctx context.Context, id uuid.UUID, req schema.MessageListRequest) (schema.MessageList, error)
+
 	// List returns the sessions, without their messages, most recently
 	// modified first, from the request's offset, and at most its limit of
 	// them, and how many there are
@@ -60,4 +66,63 @@ type Store interface {
 	// once the watch has ended. A store which isn't changed by others, such
 	// as files which only its server writes, sends no events.
 	Watch(context.Context, chan<- eventschema.Change) (<-chan error, error)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC FUNCTIONS
+
+// Messages returns the messages which the request selects, which a store's
+// ListMessages returns: of the role, when it has one, of the conversation's
+// context only, when it's asked for, which is from its last marker whose
+// summary was written, from the offset, or, when that's negative, that many
+// from the end, and at most the limit of them, with how many there are, and
+// the offset they start at, from the start
+func Messages(messages []providerschema.Message, req schema.MessageListRequest) schema.MessageList {
+	if req.Context {
+		messages = messages[ContextStart(messages):]
+	}
+	body := make([]providerschema.Message, 0, len(messages))
+	for _, message := range messages {
+		if req.Role == "" || message.Role() == req.Role {
+			body = append(body, message)
+		}
+	}
+	count := len(body)
+	offset := Offset(req.Offset, uint(count))
+	body = body[offset:]
+	if req.Limit != nil && *req.Limit < uint(len(body)) {
+		// Compared unsigned, so a limit which is more than an int doesn't
+		// overflow
+		body = body[:*req.Limit]
+	}
+	list := schema.MessageList{MessageListRequest: req, Count: uint(count), Body: body}
+	list.Offset = offset
+	return list
+}
+
+// ContextStart returns the index of the first message of the conversation's
+// context, which is its last marker whose summary was written, or zero, when
+// it has none
+func ContextStart(messages []providerschema.Message) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if Summarized(messages[i]) {
+			return i
+		}
+	}
+	return 0
+}
+
+// Summarized returns whether the message is a marker whose summary was
+// written, which the conversation's context starts at
+func Summarized(message providerschema.Message) bool {
+	return message.Marker != nil && message.Marker.Status == providerschema.MarkerSummarized
+}
+
+// Offset returns the offset of the count of messages, which, when it's
+// negative, is that many from the end, from the start, and at most the count
+func Offset(offset int, count uint) int {
+	if offset < 0 {
+		offset = max(int(count)+offset, 0)
+	}
+	return min(offset, int(count))
 }

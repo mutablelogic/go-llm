@@ -155,6 +155,51 @@ func (self *Store) Exists(ctx context.Context, id uuid.UUID) (err error) {
 	return sessionErr(self.conn.Get(ctx, &result, store.SessionID(id)), id)
 }
 
+// ListMessages returns the session's messages which the request selects,
+// as session.Messages does, reading only those which are returned. Returns
+// ErrNotFound when there's no session.
+func (self *Store) ListMessages(ctx context.Context, id uuid.UUID, req schema.MessageListRequest) (_ schema.MessageList, err error) {
+	ctx, end := self.span(ctx, "ListMessages", attribute.String("arg.id", id.String()), attribute.String("arg.req", req.String()))
+	defer func() { end(err) }()
+
+	// What's counted, and read, is of one transaction, so they're of the
+	// same messages
+	list := schema.MessageList{MessageListRequest: req}
+	if err := self.conn.Tx(ctx, func(conn sqlite.Conn) error {
+		var existing store.SessionList
+		if err := conn.Get(ctx, &existing, store.SessionID(id)); err != nil {
+			return sessionErr(err, id)
+		}
+		page := store.MessagePage{Session: id, Role: req.Role}
+		if req.Context {
+			var from store.Count
+			if err := conn.Get(ctx, &from, store.MessageContext(id)); err != nil {
+				return err
+			}
+			page.From = int(from)
+		}
+		var count store.Count
+		if err := conn.Get(ctx, &count, page); err != nil {
+			return err
+		}
+		list.Count = uint(count)
+		list.Offset = session.Offset(req.Offset, list.Count)
+		page.Offset, page.Limit = list.Offset, req.Limit
+		var body store.Messages
+		if err := conn.List(ctx, &body, page); err != nil {
+			return err
+		}
+		list.Body = body
+		return nil
+	}); err != nil {
+		return schema.MessageList{}, storeErr(err)
+	}
+	if list.Body == nil {
+		list.Body = []providerschema.Message{}
+	}
+	return list, nil
+}
+
 // List returns the sessions, without their messages, most recently modified
 // first, from the request's offset, and at most its limit of them, and how
 // many there are
@@ -294,7 +339,7 @@ func (self *Store) writeMessages(ctx context.Context, conn sqlite.Conn, id uuid.
 		}
 	}
 	for seq := from; seq < len(messages); seq++ {
-		if err := conn.With("session", id.String(), "seq", seq, "hash", messages[seq].hash, "message", messages[seq].json).Exec(ctx, self.queries.Query("message.create")); err != nil {
+		if err := conn.With("session", id.String(), "seq", seq, "hash", messages[seq].hash, "message", messages[seq].json, "role", messages[seq].role, "summarized", messages[seq].summarized).Exec(ctx, self.queries.Query("message.create")); err != nil {
 			return err
 		}
 	}
@@ -331,8 +376,10 @@ func ownerOnly(path string) error {
 
 // encoded is a message as it's stored: as JSON, and its hash
 type encoded struct {
-	json string
-	hash []byte
+	json       string
+	hash       []byte
+	role       string
+	summarized bool
 }
 
 // encode returns the messages as they're stored
@@ -344,7 +391,7 @@ func encode(messages []providerschema.Message) ([]encoded, error) {
 			return nil, err
 		}
 		hash := sha256.Sum256(data)
-		result = append(result, encoded{json: string(data), hash: hash[:]})
+		result = append(result, encoded{json: string(data), hash: hash[:], role: message.Role(), summarized: session.Summarized(message)})
 	}
 	return result, nil
 }

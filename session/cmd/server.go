@@ -40,8 +40,9 @@ func (flags Flags) Opt(keep func(context.Context, uuid.UUID) (bool, error)) regi
 
 // WithFileStore opens the store of the sessions in the directory, as a file
 // of each session, which is created when it doesn't exist, and then calls
-// the function with it, returning any error. It will be deprecated, with
-// the file store, once sessions are moved to SQLite: use WithSqliteStore.
+// the function with it, returning any error.
+//
+// Deprecated: use WithSqliteStore.
 func (flags Flags) WithFileStore(ctx server.Cmd, dir string, fn func(session.Store) error) error {
 	store, err := file.New(dir)
 	if err != nil {
