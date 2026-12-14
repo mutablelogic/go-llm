@@ -272,6 +272,12 @@ func (r *renderer) inline(node ast.Node) {
 	case *ast.CodeSpan:
 		r.b.WriteString("<code>" + escaper.Replace(r.plain(n)) + "</code>")
 	case *ast.Link:
+		// A geo URI which isn't a place, as its coordinates aren't, is
+		// its text, as Telegram doesn't open them
+		if strings.HasPrefix(string(n.Destination), "geo:") {
+			r.inlines(n)
+			break
+		}
 		r.b.WriteString(`<a href="` + attr.Replace(string(n.Destination)) + `">`)
 		r.inlines(n)
 		r.b.WriteString("</a>")

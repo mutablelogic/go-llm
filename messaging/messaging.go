@@ -47,6 +47,7 @@ type Messaging struct {
 	tracer      trace.Tracer
 	chat        ChatFunc
 	position    PositionFunc
+	place       PlaceFunc
 	session     SessionFunc
 	open        OpenFunc
 	links       LinkFunc
@@ -167,6 +168,7 @@ func New(store Store, opts ...Opt) (*Messaging, error) {
 		tracer:      o.tracer,
 		chat:        o.chat,
 		position:    o.position,
+		place:       o.place,
 		session:     o.session,
 		open:        o.open,
 		links:       o.links,
@@ -802,8 +804,31 @@ func (m *Messaging) send(ctx context.Context, channel schema.Channel, out Outgoi
 	if m.links != nil {
 		text = strings.TrimSpace(m.links(text))
 	}
+
+	// The places it links to are links to OpenStreetMap, and are sent after
+	// it, as places, when the provider can send them
+	text, found := places(text)
+	sent, err := m.sendText(ctx, provider, channel, text, out.Files)
+	if placer, ok := provider.(PlaceSender); ok {
+		for _, place := range found {
+			if m.place != nil {
+				if name, err := m.place(ctx, place.Lat, place.Lon); err == nil {
+					place.Address = strings.TrimSpace(name)
+				}
+			}
+			s, e := placer.SendPlace(ctx, channel.Address, place)
+			sent = append(sent, s...)
+			err = errors.Join(err, e)
+		}
+	}
+	return sent, err
+}
+
+// sendText sends the text, and the files, to the channel's chat, and returns
+// the messages they were sent as
+func (m *Messaging) sendText(ctx context.Context, provider Provider, channel schema.Channel, text string, files []string) ([]Sent, error) {
 	sender, ok := provider.(FileSender)
-	if !ok || m.open == nil || len(out.Files) == 0 {
+	if !ok || m.open == nil || len(files) == 0 {
 		if text == "" {
 			return nil, nil
 		}
@@ -812,7 +837,7 @@ func (m *Messaging) send(ctx context.Context, channel schema.Channel, out Outgoi
 	var result []Sent
 	var errs error
 	var links []string
-	for _, uri := range out.Files {
+	for _, uri := range files {
 		file, content, err := m.open(ctx, channel.Session, uri)
 		if err != nil {
 			errs = errors.Join(errs, err)

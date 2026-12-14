@@ -35,6 +35,7 @@ llm chat "Let's talk on Telegram"
 
 - **Formatting:** Markdown is converted to Telegram's. Long replies are split between paragraphs.
 - **Files:** pictures and speech a reply makes are sent with it. Images go as photos, Ogg audio as voice messages, MP3 and M4A as tracks, and anything else as documents, up to 50 MB.
+- **Places:** places a reply links, as `geo:` links, are links to OpenStreetMap in the text. Up to three are sent after it as venues, which Telegram shows on a map, with the area they're in.
 
 ## Voice notes
 

@@ -23,6 +23,7 @@ func Test_Markdown_Parts(t *testing.T) {
 		"Use `a < b && c`":                "Use <code>a &lt; b &amp;&amp; c</code>",
 		"# Weather\n\nSunny":              "<b>Weather</b>\n\nSunny",
 		"[Berlin](https://example.com/?a=1&b=\"2\")": `<a href="https://example.com/?a=1&amp;b=&quot;2&quot;">Berlin</a>`,
+		"[nowhere](geo:91,0)":                        `nowhere`,
 		"See https://example.com today":              `See <a href="https://example.com">https://example.com</a> today`,
 		"![a map](https://example.com/m.png)":        `<a href="https://example.com/m.png">a map</a>`,
 		"> Quoted\n> **text**":                       "<blockquote>Quoted\n<b>text</b></blockquote>",
