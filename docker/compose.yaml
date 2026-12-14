@@ -58,6 +58,10 @@ services:
       WEATHERAPI_API_KEY: ${WEATHERAPI_API_KEY:-}
       NEWSAPI_API_KEY: ${NEWSAPI_API_KEY:-}
       OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
+      # A Nominatim server, for the geo tools. The public one,
+      # https://nominatim.openstreetmap.org, has a usage policy to follow:
+      # https://operations.osmfoundation.org/policies/nominatim/
+      NOMINATIM_URL: ${NOMINATIM_URL:-}
       HOMEASSISTANT_URL: ${HOMEASSISTANT_URL:-}
       HOMEASSISTANT_API_KEY: ${HOMEASSISTANT_API_KEY:-}
       # The endpoint of a webhook server's API, such as
