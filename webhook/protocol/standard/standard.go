@@ -92,7 +92,7 @@ func (p Protocol) Handshake(r *http.Request, secret string) ([]byte, bool) {
 		return nil, false
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxChallenge+1))
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), r.Body))
+	r.Body = replay{Reader: io.MultiReader(bytes.NewReader(body), r.Body), Closer: r.Body}
 	if err != nil || len(body) > maxChallenge {
 		return nil, false
 	}
@@ -221,6 +221,13 @@ func sign(secret, id, timestamp string, body []byte) []byte {
 		key = string(decoded)
 	}
 	return common.HMAC(key, []byte(id+"."+timestamp+"."), body)
+}
+
+// replay is a body which was read, and is read again, which closes the
+// body it was
+type replay struct {
+	io.Reader
+	io.Closer
 }
 
 // first returns the first of the body's fields which it has

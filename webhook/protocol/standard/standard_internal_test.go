@@ -135,6 +135,14 @@ func Test_Identify(t *testing.T) {
 	assert.Equal(t, "msg_3", delivery)
 }
 
+// closer is a body which says whether it was closed
+type closer struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closer) Close() error { c.closed = true; return nil }
+
 func Test_Handshake(t *testing.T) {
 	at(t, exampleTime)
 	p := New()
@@ -166,6 +174,15 @@ func Test_Handshake(t *testing.T) {
 	read, err := io.ReadAll(r.Body)
 	require.NoError(t, err)
 	assert.Equal(t, body, string(read))
+
+	// Closing the body which is put back closes the call's
+	closed := &closer{Reader: strings.NewReader(body)}
+	r = request(body, false)
+	r.Body = closed
+	_, ok = p.Handshake(r, exampleSecret)
+	assert.False(t, ok)
+	require.NoError(t, r.Body.Close())
+	assert.True(t, closed.closed)
 
 	// Nor a call which isn't one
 	_, ok = p.Handshake(request(`{"type":"event"}`, true), exampleSecret)
