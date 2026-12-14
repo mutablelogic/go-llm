@@ -41,7 +41,7 @@ const Name = "geo"
 // systemPrompt says how the tools are used, that places near coordinates are a
 // sample, how their data is attributed, and when they aren't used, as the
 // server they use is shared
-const systemPrompt = `Find places with geo:search: by name or address, with query alone, or of a kind near coordinates, with a kind as query, such as pharmacy, and near. Results near coordinates are ordered by distance. Call them the nearest only when complete is true; otherwise they're some of the places, not every one. radius is in kilometres, 2 when it isn't given. Ask for details when the answer needs opening hours, a website, or access, such as for wheelchairs. Name what's at coordinates with geo:reverse. Say the places are from OpenStreetMap, once in an answer, not for each place. Don't search for places the person didn't ask about, such as in scheduled tasks, or search one area after another to cover a larger one.`
+const systemPrompt = `Find places with geo:search: by name or address, with query alone, or of a kind near coordinates, with a kind as query, such as pharmacy, and near. Results near coordinates are ordered by distance, but OpenStreetMap's search doesn't promise every place: call them the nearest found, not the nearest. radius is in kilometres, 2 when it isn't given. Ask for details when the answer needs opening hours, a website, or access, such as for wheelchairs. Name what's at coordinates with geo:reverse. Say the places are from OpenStreetMap, once in an answer, not for each place. Don't search for places the person didn't ask about, such as in scheduled tasks, or search one area after another to cover a larger one.`
 
 ////////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
