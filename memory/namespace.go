@@ -250,7 +250,7 @@ func shared(location *schema.Detail, zone *time.Location) string {
 	}
 	source := reminder.Strip(location.Source)
 	if source == "" {
-		return fmt.Sprintf("Its coordinates, looked up from its name, are %s, which are the place's, not exactly theirs.", location.Position)
+		return fmt.Sprintf("Its coordinates, looked up from its name, are %s, which are the place's, not exactly theirs.", location.Position) + mapHint(*location.Position)
 	}
 	sentence := fmt.Sprintf("Their coordinates, to about a kilometre, are %s, shared from %s", location.Position, source)
 	if !location.Modified.IsZero() {
@@ -259,7 +259,13 @@ func shared(location *schema.Detail, zone *time.Location) string {
 		}
 		sentence += location.Modified.In(zone).Format(" at 2006-01-02 15:04 MST")
 	}
-	return sentence + "."
+	return sentence + "." + mapHint(*location.Position)
+}
+
+// mapHint returns the sentence which says how a place is shown on a map,
+// with the coordinates as its example
+func mapHint(position schema.Position) string {
+	return fmt.Sprintf(" To show where they are on a map, link the place to its coordinates, as a geo URI, such as [the place](geo:%v,%v).", position.Lat, position.Lon)
 }
 
 // times returns the sentence of when the person's messages were sent,

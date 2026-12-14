@@ -232,7 +232,7 @@ func Test_SetPosition(t *testing.T) {
 		assert.Equal(t, &schema.Detail{Value: "Lisbon", Position: &schema.Position{Lat: 38.72, Lon: -9.14}, Modified: noon}, details.Location)
 		assert.Equal(t, &schema.Detail{Value: "Europe/Lisbon", Modified: noon}, details.Timezone)
 		assert.Equal(t, 2, l.calls)
-		assert.Contains(t, m.SystemPrompt(), "is in Lisbon. Its coordinates, looked up from its name, are 38.72, -9.14, which are the place's, not exactly theirs.")
+		assert.Contains(t, m.SystemPrompt(), "is in Lisbon. Its coordinates, looked up from its name, are 38.72, -9.14, which are the place's, not exactly theirs. To show where they are on a map, link the place to its coordinates, as a geo URI, such as [the place](geo:38.72,-9.14).")
 
 		// Another doesn't change a time zone which is known
 		l.calls = 0
@@ -282,7 +282,7 @@ func Test_SetPosition(t *testing.T) {
 		_, err := m.SetPosition(t.Context(), berlin)
 		require.NoError(t, err)
 		prompt := m.SystemPrompt()
-		assert.Contains(t, prompt, "is in Mitte, Berlin, Germany. Their coordinates, to about a kilometre, are 52.52, 13.38, shared from browser at 2026-12-14 13:00 CET.")
+		assert.Contains(t, prompt, "is in Mitte, Berlin, Germany. Their coordinates, to about a kilometre, are 52.52, 13.38, shared from browser at 2026-12-14 13:00 CET. To show where they are on a map, link the place to its coordinates, as a geo URI, such as [the place](geo:52.52,13.38).")
 
 		// Without a position, there's none
 		m = newMemory(t, noon)
@@ -331,8 +331,8 @@ func Test_Moved(t *testing.T) {
 		_, err = m.SetPosition(t.Context(), shared(at(38.71, -9.13, "telegram")))
 		require.NoError(t, err)
 		assert.Equal(t, []schema.Move{
-			{Session: session, To: "Mitte, Berlin, Germany", Timezone: "Europe/Berlin", Source: "browser"},
-			{Session: session, From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Timezone: "Europe/Lisbon", Source: "telegram"},
+			{Session: session, To: "Mitte, Berlin, Germany", Position: schema.Position{Lat: 52.52, Lon: 13.38}, Timezone: "Europe/Berlin", Source: "browser"},
+			{Session: session, From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Position: schema.Position{Lat: 38.71, Lon: -9.13}, Timezone: "Europe/Lisbon", Source: "telegram"},
 		}, moves)
 	})
 

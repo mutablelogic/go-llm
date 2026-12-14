@@ -11,7 +11,7 @@ Tools are what models call, in namespaces, such as `weatherapi:current`. A conve
 | `llm` | List models, speak, make images, read documents, transcribe, read the conversation's files, and manage agents | Always added |
 | `weatherapi` | Current weather, forecasts and alerts | `WEATHERAPI_API_KEY` |
 | `newsapi` | News articles, headlines and sources | `NEWSAPI_API_KEY` |
-| `geo` | Find places by name or address, places of a kind nearby, and the place at coordinates, from OpenStreetMap | `NOMINATIM_URL`, a [Nominatim](https://nominatim.org) server |
+| `geo` | Find places by name or address, places of a kind nearby, and the place at coordinates, from OpenStreetMap. Places are linked as `geo:` URIs, which the web UI shows on maps | `NOMINATIM_URL`, a [Nominatim](https://nominatim.org) server |
 | `homeassistant` | Query, search and control smart home devices | `HOMEASSISTANT_URL`, `HOMEASSISTANT_API_KEY` |
 | `ollama` | Web search and fetch, with Ollama's cloud | `OLLAMA_API_KEY` |
 | `deepseek` | Web search and fetch, with DeepSeek's | `DEEPSEEK_API_KEY` |

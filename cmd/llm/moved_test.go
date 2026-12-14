@@ -43,7 +43,7 @@ func (b *syncBuffer) String() string {
 func Test_MovedEvent(t *testing.T) {
 	var logged syncBuffer
 	logger := slog.New(slog.NewTextHandler(&logged, nil))
-	move := memoryschema.Move{Session: uuid.New(), From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Timezone: "Europe/Lisbon", Source: "browser"}
+	move := memoryschema.Move{Session: uuid.New(), From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Position: memoryschema.Position{Lat: 38.71, Lon: -9.13}, Timezone: "Europe/Lisbon", Source: "browser"}
 	var details memoryschema.Details
 	require.NoError(t, details.Set(memoryschema.FieldName, &memoryschema.Detail{Value: "David"}))
 
@@ -74,11 +74,11 @@ func Test_MovedEvent(t *testing.T) {
 		assert.Equal(t, "In Alfama, Lisbon, Portugal", req.Title)
 		assert.Equal(t, registryschema.EventRequest{Session: move.Session, Source: positionSource}.RunID(), ids[0])
 		var input struct {
-			Move    map[string]string `json:"move"`
-			Context string            `json:"context"`
+			Move    map[string]any `json:"move"`
+			Context string         `json:"context"`
 		}
 		require.NoError(t, json.Unmarshal(req.Input, &input))
-		assert.Equal(t, map[string]string{"from": "Mitte, Berlin, Germany", "to": "Alfama, Lisbon, Portugal", "timezone": "Europe/Lisbon", "source": "browser"}, input.Move)
+		assert.Equal(t, map[string]any{"from": "Mitte, Berlin, Germany", "to": "Alfama, Lisbon, Portugal", "position": map[string]any{"lat": 38.71, "lon": -9.13}, "timezone": "Europe/Lisbon", "source": "browser"}, input.Move)
 		assert.Contains(t, input.Context, "Person's name: David")
 
 		// Another move of the session, while it runs, isn't run
