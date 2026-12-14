@@ -5,6 +5,15 @@
 export interface Detail {
     value?: string;
     declined?: boolean;
+    position?: Position;  // The location's coordinates, rounded to about a kilometre
+    source?: string;      // Where it came from, such as browser, or telegram
+    modified?: string;    // When it was set
+}
+
+// Position is coordinates
+export interface Position {
+    lat: number;
+    lon: number;
 }
 
 // Details are the details which are known, or declined

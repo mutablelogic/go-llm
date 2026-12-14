@@ -93,6 +93,7 @@ func Test_Events(t *testing.T) {
 	}()
 	m, err := memory.New(ctx, memory.NewStore(), memory.WithBroadcaster(b))
 	require.NoError(t, err)
+	memory.SetClock(m, func() time.Time { return time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC) })
 
 	// A detail which becomes known is created, one which changes, including
 	// to declined, is updated, and one which is forgotten is deleted, with
@@ -118,9 +119,9 @@ func Test_Events(t *testing.T) {
 		return event
 	}
 	assert.Equal(t, []eventschema.Change{
-		event(eventschema.ChangeCreate, `{"value":"Berlin"}`),
-		event(eventschema.ChangeUpdate, `{"value":"Paris"}`),
-		event(eventschema.ChangeUpdate, `{"declined":true}`),
+		event(eventschema.ChangeCreate, `{"value":"Berlin","modified":"2026-12-14T13:00:00Z"}`),
+		event(eventschema.ChangeUpdate, `{"value":"Paris","modified":"2026-12-14T13:00:00Z"}`),
+		event(eventschema.ChangeUpdate, `{"declined":true,"modified":"2026-12-14T13:00:00Z"}`),
 		event(eventschema.ChangeDelete, ""),
 	}, events)
 }
@@ -313,6 +314,15 @@ func Test_Tracing(t *testing.T) {
 	assert.Equal(t, "memory.SetDetail", spans[1].Name())
 	assert.Contains(t, spans[1].Attributes(), attribute.String("arg.field", "location"))
 	assert.Equal(t, "Error", spans[2].Status().Code.String())
+
+	// A location's position, which isn't rounded yet, isn't traced
+	_, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 52.987654, Lon: 13.123456}})
+	require.NoError(t, err)
+	spans = recorder.Ended()
+	for _, attr := range spans[len(spans)-1].Attributes() {
+		assert.NotContains(t, attr.Value.Emit(), "52.98")
+	}
+	assert.Equal(t, 52.99, m.Details().Location.Position.Lat)
 }
 
 func Test_SystemPromptForTools(t *testing.T) {

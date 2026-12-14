@@ -1,9 +1,14 @@
 package weatherapi_test
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
+	llm "github.com/mutablelogic/go-llm"
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	weatherapi "github.com/mutablelogic/go-llm/toolkit/weatherapi"
 	assert "github.com/stretchr/testify/assert"
@@ -35,4 +40,29 @@ func TestNamespace(t *testing.T) {
 	ns, err = weatherapi.New("")
 	assert.Error(t, err)
 	assert.Nil(t, ns)
+}
+
+func TestTimezoneAt(t *testing.T) {
+	// The time zone of the current weather at the coordinates, or none
+	var query string
+	response := `{"location":{"name":"Berlin","tz_id":"Europe/Berlin"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("q")
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(response))
+	}))
+	defer server.Close()
+	ns, err := weatherapi.New("test-key", client.OptEndpoint(server.URL))
+	require.NoError(t, err)
+	timezoneAt := ns.(interface {
+		TimezoneAt(context.Context, float64, float64) (string, error)
+	}).TimezoneAt
+	zone, err := timezoneAt(t.Context(), 52.52, -13.38)
+	require.NoError(t, err)
+	assert.Equal(t, "Europe/Berlin", zone)
+	assert.Equal(t, "52.52,-13.38", query)
+
+	response = `{"location":{"name":"Nowhere"}}`
+	_, err = timezoneAt(t.Context(), 0, 0)
+	assert.ErrorIs(t, err, llm.ErrNotFound)
 }
