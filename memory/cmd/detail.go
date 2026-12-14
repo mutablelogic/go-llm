@@ -11,6 +11,7 @@ import (
 	schema "github.com/mutablelogic/go-llm/memory/schema"
 	server "github.com/mutablelogic/go-server"
 	tui "github.com/mutablelogic/go-server/pkg/tui"
+	types "github.com/mutablelogic/go-server/pkg/types"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -22,6 +23,7 @@ type DetailCommands struct {
 	Details      DetailsCmd      `cmd:"" name:"details" help:"List the details of you, and the assistant, which every session knows." group:"MEMORY"`
 	DetailSet    DetailSetCmd    `cmd:"" name:"detail-set" help:"Set a detail, or decline to give it with --declined." group:"MEMORY"`
 	DetailForget DetailForgetCmd `cmd:"" name:"detail-forget" help:"Forget a detail, so it isn't known." group:"MEMORY"`
+	Position     PositionCmd     `cmd:"" name:"position" help:"Set where you are, from coordinates, which sets your location, and time zone. Put -- before a negative latitude." group:"MEMORY"`
 }
 
 type DetailsCmd struct{}
@@ -30,6 +32,12 @@ type DetailSetCmd struct {
 	Field    string   `arg:"" name:"field" enum:"name,assistant,location,timezone,language" help:"The detail: name, assistant, location, timezone or language."`
 	Value    []string `arg:"" name:"value" optional:"" help:"Its value, which can be more than one argument, such as a time zone, like Europe/Berlin."`
 	Declined bool     `name:"declined" help:"Decline to give it, so it isn't in the system prompt, or asked for."`
+}
+
+type PositionCmd struct {
+	Lat      float64 `arg:"" name:"lat" help:"Latitude, from -90 to 90."`
+	Lon      float64 `arg:"" name:"lon" help:"Longitude, from -180 to 180."`
+	Timezone string  `name:"timezone" help:"Your time zone, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be."`
 }
 
 type DetailForgetCmd struct {
@@ -60,6 +68,14 @@ func (cmd *DetailSetCmd) Run(ctx server.Cmd) error {
 	}
 	return withDetails(ctx, "memory.DetailSetCmd", func(ctx context.Context, client *httpclient.Client) (*schema.Details, error) {
 		return client.SetDetail(ctx, field, detail)
+	})
+}
+
+// Run sets the position, and prints the details
+func (cmd *PositionCmd) Run(ctx server.Cmd) error {
+	req := schema.PositionRequest{Lat: types.Ptr(cmd.Lat), Lon: types.Ptr(cmd.Lon), Timezone: cmd.Timezone}
+	return withDetails(ctx, "memory.PositionCmd", func(ctx context.Context, client *httpclient.Client) (*schema.Details, error) {
+		return client.SetPosition(ctx, req)
 	})
 }
 

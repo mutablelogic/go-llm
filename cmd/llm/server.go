@@ -84,6 +84,10 @@ type RunServer struct {
 	Filer       workspacecmd.FilerFlags `embed:"" prefix:"filer."`
 	Frontend    frontendcmd.Flags       `embed:""`
 	servercmd.RunServer
+
+	// positions names the places at the person's positions, and finds their
+	// time zones, with the toolkit, once it's made
+	positions *positionLookup
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -169,6 +173,7 @@ func (runner *RunServer) run(ctx server.Cmd, sessions session.Store) error {
 			router.Spec().AddTagGroup(llm.TagGroup, broadcasterhandler.Tag)
 			return nil
 		})
+		runner.positions = new(positionLookup)
 		return runner.Memory.WithMemory(ctx, &runner.RunServer, memories, func(mem *memory.Memory) error {
 			// The heartbeats' schedules follow the person's time zone, as the
 			// memory has it
@@ -212,7 +217,7 @@ func (runner *RunServer) run(ctx server.Cmd, sessions session.Store) error {
 					return runner.withWorkspace(ctx, b, mem, h, res, &events, build, store, connectorStore, creds, sessions, agents, outcomes)
 				}, heartbeat.WithBroadcaster(b), heartbeat.WithZone(zone), heartbeat.WithRun(run), heartbeat.WithSessions(sessionExists))
 			}, resource.WithBroadcaster(b), resource.WithSessions(sessionExists))
-		}, memory.WithBroadcaster(b))
+		}, memory.WithBroadcaster(b), memory.WithLookup(runner.positions))
 	})
 }
 
@@ -238,6 +243,10 @@ func (runner *RunServer) withToolkit(ctx server.Cmd, b *broadcaster.Broadcaster,
 			return err
 		}
 		ctx.Logger().InfoContext(ctx.Context(), "tools added", "namespace", mem.Name(), "tools", len(mem.Tools()))
+
+		// The person's positions are named, and their time zones found, by
+		// the toolkit's namespaces, such as geo, and weatherapi
+		runner.positions.tools.Store(tools)
 
 		// The heartbeats, whose tool schedules them
 		if err := tools.Add(h); err != nil {

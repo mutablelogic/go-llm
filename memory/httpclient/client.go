@@ -62,6 +62,21 @@ func (c *Client) SetDetail(ctx context.Context, field schema.Field, detail schem
 	return &response, nil
 }
 
+// SetPosition sets where the person is, from coordinates, which sets their
+// location, and time zone, unless they declined to say them, and returns the
+// details
+func (c *Client) SetPosition(ctx context.Context, position schema.PositionRequest) (*schema.Details, error) {
+	req, err := client.NewJSONRequestEx(http.MethodPut, position, types.ContentTypeJSON)
+	if err != nil {
+		return nil, err
+	}
+	var response schema.Details
+	if err := c.DoWithContext(ctx, req, &response, client.OptPath("memory", "position")); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
 // ForgetDetail forgets the detail of the field, so it isn't known, and
 // returns the details
 func (c *Client) ForgetDetail(ctx context.Context, field schema.Field) (*schema.Details, error) {

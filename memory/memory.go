@@ -63,6 +63,7 @@ type Memory struct {
 	store       Store
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
+	lookup      Lookup
 	details     schema.Details
 	now         func() time.Time
 	toolsOnce   sync.Once  // Makes the tools once, so they're the same values
@@ -107,7 +108,7 @@ func New(ctx context.Context, store Store, opts ...Opt) (_ *Memory, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, details: details, now: time.Now}, nil
+	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, lookup: o.lookup, details: details, now: time.Now}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -122,15 +123,30 @@ func (m *Memory) Details() schema.Details {
 
 // SetDetail sets the detail of the field, which is its value, or that it's
 // declined, or forgets it, when it's nil, so it isn't known, in the store,
-// publishes the change, when it changed, and returns the details. Returns
+// publishes the change, when it changed, and returns the details. A
+// location, without coordinates, has those of its place, and its time zone
+// is set, when the person's isn't known, when the memory's lookup can find
+// them, and keeps those it has, when it's the location which is known. Returns
 // ErrBadParameter when the field, or the detail, isn't valid, and the
 // store's errors, when the details aren't changed.
 func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *schema.Detail) (_ schema.Details, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "memory.SetDetail",
 		attribute.String("arg.field", string(field)),
-		attribute.String("arg.detail", types.Stringify(detail)),
+		attribute.String("arg.detail", types.Stringify(withoutPosition(detail))),
 	)
 	defer func() { endSpan(err) }()
+
+	// A location which is said, rather than shared, has the coordinates of
+	// its place, and its time zone, when the person's isn't known
+	var zone string
+	if detail != nil {
+		detail = types.Ptr(*detail)
+		detail.Modified = m.modified()
+		if field == schema.FieldLocation && !detail.Declined && detail.Position == nil {
+			located, found := m.locate(ctx, *detail)
+			detail, zone = &located, found
+		}
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -138,27 +154,17 @@ func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *sche
 	if err := details.Set(field, detail); err != nil {
 		return schema.Details{}, err
 	}
-
-	// Nothing is written, or published, when it's as it was
-	before, after := m.details.Get(field), details.Get(field)
-	if equal(before, after) {
-		return details, nil
-	} else if err := m.store.PutDetails(ctx, details); err != nil {
+	fields := []schema.Field{field}
+	if zone != "" && details.Get(schema.FieldTimezone) == nil {
+		if err := details.Set(schema.FieldTimezone, &schema.Detail{Value: zone, Modified: detail.Modified}); err != nil {
+			return schema.Details{}, err
+		}
+		fields = append(fields, schema.FieldTimezone)
+	}
+	if err := m.commit(ctx, details, "", fields...); err != nil {
 		return schema.Details{}, err
 	}
-	m.details = details
-
-	// Publish the change, under the lock, so the events are in the order of
-	// the changes, which doesn't wait
-	switch {
-	case before == nil:
-		m.publish(eventschema.ChangeCreate, field, after)
-	case after == nil:
-		m.publish(eventschema.ChangeDelete, field, nil)
-	default:
-		m.publish(eventschema.ChangeUpdate, field, after)
-	}
-	return clone(details), nil
+	return clone(m.details), nil
 }
 
 // ListMemories returns the memories which match the request's query, the
@@ -327,6 +333,45 @@ func (m *Memory) publishMemory(action eventschema.ChangeAction, memory schema.Me
 	m.broadcaster.Publish(event)
 }
 
+// modified returns when a detail is set, now, in UTC, as it's kept, without
+// the monotonic clock's reading
+func (m *Memory) modified() time.Time {
+	return m.now().UTC().Round(0)
+}
+
+// commit keeps the details, which the memory's lock is held for, when a
+// field's detail changed, or the force field's always, such as for when it
+// was set, and publishes the changes, under the lock, so the events are in
+// the order of the changes, which doesn't wait
+func (m *Memory) commit(ctx context.Context, details schema.Details, force schema.Field, fields ...schema.Field) error {
+	var changed []schema.Field
+	for _, field := range fields {
+		if field == force || !m.details.Get(field).Equal(details.Get(field)) {
+			changed = append(changed, field)
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	} else if err := m.store.PutDetails(ctx, details); err != nil {
+		return err
+	}
+	before := m.details
+	m.details = details
+	for _, field := range changed {
+		switch before, after := before.Get(field), details.Get(field); {
+		case before == nil && after == nil:
+			continue
+		case before == nil:
+			m.publish(eventschema.ChangeCreate, field, after)
+		case after == nil:
+			m.publish(eventschema.ChangeDelete, field, nil)
+		default:
+			m.publish(eventschema.ChangeUpdate, field, after)
+		}
+	}
+	return nil
+}
+
 // publish publishes the change to the detail of the field, when the memory
 // has a broadcaster, with the detail, when there is one
 func (m *Memory) publish(action eventschema.ChangeAction, field schema.Field, detail *schema.Detail) {
@@ -346,12 +391,15 @@ func (m *Memory) publish(action eventschema.ChangeAction, field schema.Field, de
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
 
-// equal returns whether the details are the same, or both nil
-func equal(a, b *schema.Detail) bool {
-	if a == nil || b == nil {
-		return a == b
+// withoutPosition returns the detail without its position, which is traced,
+// as it isn't rounded yet, or nil
+func withoutPosition(detail *schema.Detail) *schema.Detail {
+	if detail == nil || detail.Position == nil {
+		return detail
 	}
-	return *a == *b
+	result := *detail
+	result.Position = nil
+	return &result
 }
 
 // clone returns a copy of the details, whose details are copies, so

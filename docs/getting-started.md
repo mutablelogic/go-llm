@@ -46,7 +46,7 @@ Or chat in the web UI, with **Add conversation**. See [Conversations and Tasks](
 | Inference | `ask`, `chat`, `embed`, `ocr`, `transcribe`, `translate`, `speak`, `illustrate` |
 | Tools and agents | `namespaces`, `tools`, `tool`, `call`, `agents`, `agent`, `agent-create`, `agent-update`, `agent-delete` |
 | Connectors | `connectors`, `connector`, `connector-create`, `connector-update`, `connector-delete` |
-| Memory | `details`, `detail-set`, `detail-forget`, `memories`, `memory`, `memory-remember`, `memory-forget` |
+| Memory | `details`, `detail-set`, `detail-forget`, `position`, `memories`, `memory`, `memory-remember`, `memory-forget` |
 | Heartbeats | `heartbeats`, `heartbeat`, `heartbeat-create`, `heartbeat-update`, `heartbeat-delete` |
 | Resources | `resources`, `resource`, `resource-create`, `resource-get`, `resource-delete` |
 | Changes | `changes` |

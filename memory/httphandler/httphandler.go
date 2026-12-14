@@ -49,6 +49,7 @@ func RegisterHandlers(m *memory.Memory, router *httprouter.Router) error {
 	return errors.Join(
 		detailsHandlers(m, router, documentation),
 		detailHandlers(m, router, documentation),
+		positionHandlers(m, router, documentation),
 		memoryHandlers(m, router, documentation),
 	)
 }
@@ -67,6 +68,30 @@ func detailsHandlers(m *memory.Memory, router *httprouter.Router, documentation 
 			op.Summary("Get Details")
 			op.Description(documentation.Section(3, "GET /memory/detail").Body)
 			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Details](), "The details which are known, or declined")
+		})
+	})
+}
+
+func positionHandlers(m *memory.Memory, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
+	return router.Register("memory/position", nil, func(path httprequest.PathItem) {
+		path.Tag(Tag)
+
+		// PUT
+		path.Put(func(w http.ResponseWriter, r *http.Request) {
+			var req schema.PositionRequest
+			if err := httprequest.Read(r, &req); err != nil {
+				httpresponse.Error(w, httpresponse.ErrBadRequest.With(err.Error()))
+			} else if details, err := m.SetPosition(r.Context(), req); err != nil {
+				httpresponse.Error(w, llm.HTTPErr(err))
+			} else {
+				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), details)
+			}
+		}, func(op httprequest.PathOperation) {
+			op.Summary("Set Position")
+			op.Description(documentation.Section(3, "PUT /memory/position").Body)
+			op.RequestBody(jsonschema.MustFor[schema.PositionRequest]())
+			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Details](), "The details, with the location, and time zone, set, unless they're declined")
+			op.ErrorResponse(http.StatusBadRequest, "Invalid request, such as coordinates which aren't on Earth, or a time zone which isn't known")
 		})
 	})
 }
