@@ -10,6 +10,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"time"
 	"uuid"
@@ -65,6 +67,12 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Store, err error) {
 	ctx, end := otel.StartSpan(self.tracer, ctx, "session.sqlite.New", attribute.String("arg.path", path))
 	defer func() { end(err) }()
 
+	// The database, and its journals, are only the user's, as they're the
+	// conversations
+	if err := ownerOnly(path); err != nil {
+		return nil, err
+	}
+
 	// Open the database, whose queries aren't traced, as their arguments
 	// are the conversations
 	pool, err := ncruces.Open(ctx, path)
@@ -78,6 +86,8 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Store, err error) {
 		return nil, errors.Join(err, pool.Close())
 	} else if err := store.Create(ctx, pool); err != nil {
 		return nil, errors.Join(storeErr(err), pool.Close())
+	} else if err := ownerOnly(path); err != nil {
+		return nil, errors.Join(err, pool.Close())
 	}
 	self.conn = pool.WithQueries(queries).(sqlite.PoolConn)
 	self.queries = queries
@@ -293,6 +303,31 @@ func (self *Store) writeMessages(ctx context.Context, conn sqlite.Conn, id uuid.
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
+
+// ownerOnly makes the database of the path, which is created, empty, when
+// it doesn't exist, and its journals, which exist, readable and writable
+// only by the user. It's called before the database is opened, and once its
+// schema is created, as the journals, which SQLite creates as it's written,
+// aren't given the database's permissions. They're kept until the store is
+// closed, as its connection which writes is. A database in memory has no
+// file.
+func ownerOnly(path string) error {
+	if path == sqlite.Memory || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	} else if err := f.Close(); err != nil {
+		return err
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
+		if err := os.Chmod(name, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
 
 // encoded is a message as it's stored: as JSON, and its hash
 type encoded struct {

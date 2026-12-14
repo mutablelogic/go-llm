@@ -2,7 +2,9 @@ package sqlite_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"uuid"
 
@@ -69,10 +71,50 @@ func Test_Database(t *testing.T) {
 		assert.ErrorIs(t, s.Import(ctx, created), llm.ErrConflict)
 	})
 
+	t.Run("OwnerOnly", func(t *testing.T) {
+		// The database, and its journals, are only the user's, when it's
+		// created, and when one which others could read is opened
+		if runtime.GOOS == "windows" {
+			t.Skip("permissions are Unix's")
+		}
+		dir := t.TempDir()
+		created := filepath.Join(dir, "created.db")
+		s := newStore(t, created)
+		_, err := s.Create(ctx, uuid.Nil(), test.Meta())
+		require.NoError(t, err)
+		assertOwnerOnly(t, created, created+"-wal", created+"-shm")
+
+		opened := filepath.Join(dir, "opened.db")
+		require.NoError(t, s.Close())
+		require.NoError(t, os.Rename(created, opened))
+		require.NoError(t, os.Chmod(opened, 0o644))
+		for _, journal := range []string{"-wal", "-shm"} {
+			if err := os.Rename(created+journal, opened+journal); err == nil {
+				require.NoError(t, os.Chmod(opened+journal, 0o644))
+			}
+		}
+		_, err = newStore(t, opened).Create(ctx, uuid.Nil(), test.Meta())
+		require.NoError(t, err)
+		assertOwnerOnly(t, opened, opened+"-wal", opened+"-shm")
+	})
+
 	t.Run("NoPath", func(t *testing.T) {
 		_, err := store.New(ctx, " ")
 		assert.ErrorIs(t, err, llm.ErrBadParameter)
 	})
+}
+
+// assertOwnerOnly asserts the files which exist are only the user's
+func assertOwnerOnly(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), path)
+	}
 }
 
 // newStore returns a store of the database, which is closed with the test
