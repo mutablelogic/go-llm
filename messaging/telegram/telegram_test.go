@@ -760,3 +760,33 @@ func Test_Telegram_LookupCancelled(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), time.Second)
 }
+
+func Test_Telegram_Positions(t *testing.T) {
+	// A location, and a place, shared with the bot, are where the person
+	// is, and one in a group isn't, as it isn't one person's, so the
+	// group's message, which has nothing else, isn't received
+	sent := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC).Unix()
+	david := &user{ID: 7, FirstName: "David"}
+	here := chat{ID: 7, Type: "private", FirstName: "David"}
+	group := chat{ID: -100, Type: "group", Title: "Friends"}
+	b := &bot{updates: []update{
+		{ID: 1, Message: &message{Date: sent, ID: 1, From: david, Chat: group, Location: &location{Latitude: 52.52, Longitude: 13.405}}},
+		{ID: 2, Message: &message{Date: sent, ID: 2, From: david, Chat: here, Location: &location{Latitude: 38.7114, Longitude: -9.13, LivePeriod: 900}}},
+		{ID: 3, Message: &message{Date: sent, ID: 3, From: david, Chat: here, Venue: &venue{Location: location{Latitude: 41.15, Longitude: -8.61}, Title: "Livraria Lello", Address: "Porto"}}},
+	}}
+	tg := newBot(t, b)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var got []messaging.Message
+	require.NoError(t, tg.Receive(ctx, func(_ context.Context, m messaging.Message) error {
+		got = append(got, m)
+		if len(got) == 2 {
+			cancel()
+		}
+		return nil
+	}))
+	require.Len(t, got, 2)
+	assert.Equal(t, &messaging.Position{Lat: 38.7114, Lon: -9.13}, got[0].Position)
+	assert.Empty(t, got[0].Text)
+	assert.Equal(t, &messaging.Position{Lat: 41.15, Lon: -8.61}, got[1].Position)
+}

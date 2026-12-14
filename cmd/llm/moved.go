@@ -17,8 +17,11 @@ import (
 	heartbeat "github.com/mutablelogic/go-llm/heartbeat"
 	memory "github.com/mutablelogic/go-llm/memory"
 	memoryschema "github.com/mutablelogic/go-llm/memory/schema"
+	messaging "github.com/mutablelogic/go-llm/messaging"
+	messagingschema "github.com/mutablelogic/go-llm/messaging/schema"
 	registry "github.com/mutablelogic/go-llm/registry"
 	registryschema "github.com/mutablelogic/go-llm/registry/schema"
+	toolschema "github.com/mutablelogic/go-llm/toolkit/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -47,7 +50,8 @@ const (
 // movedEvent returns what runs the position agent, as an event of the
 // session a position was shared in, when the person is in another place, in
 // the background, so the position's request isn't kept waiting, with the
-// session's tools, apart from the heartbeats', and whose reply is delivered
+// session's tools, apart from the heartbeats', and setting details, as the
+// location and time zone are set already, and whose reply is delivered
 // to the session. A session's move isn't run while one of its moves is, as
 // where they are now is in the context of what's running. A run which fails
 // is logged, as the position is set regardless.
@@ -73,7 +77,7 @@ func movedEvent(run runEventFunc, logger *slog.Logger) memory.MovedFunc {
 			Session: move.Session,
 			Agent:   positionAgent,
 			Input:   input,
-			Without: []string{heartbeat.Name},
+			Without: []string{heartbeat.Name, memory.Name + toolschema.ToolSeparator + "set_detail"},
 			Title:   "In " + move.To,
 			Source:  positionSource,
 			Fired:   now,
@@ -101,5 +105,20 @@ func runEventWith(events *atomic.Pointer[registry.Registry], logger *slog.Logger
 		}
 		logger.InfoContext(ctx, "position agent run", "session", req.Session, "event", response.Session.ID, "reply", string(response.Run.Reply))
 		return nil
+	}
+}
+
+// sharePosition returns what sets where the person is, from a position
+// shared in a chat, for the chat's session, from its provider, such as
+// telegram, which runs the position agent, when it's another place
+func sharePosition(mem *memory.Memory) messaging.PositionFunc {
+	return func(ctx context.Context, channel messagingschema.Channel, position messaging.Position) error {
+		_, err := mem.SetPosition(ctx, memoryschema.PositionRequest{
+			Lat:     &position.Lat,
+			Lon:     &position.Lon,
+			Source:  channel.Provider,
+			Session: channel.Session,
+		})
+		return err
 	}
 }

@@ -70,7 +70,7 @@ func Test_MovedEvent(t *testing.T) {
 		assert.Equal(t, move.Session, req.Session)
 		assert.Equal(t, positionAgent, req.Agent)
 		assert.Equal(t, positionSource, req.Source)
-		assert.Equal(t, []string{heartbeat.Name}, req.Without)
+		assert.Equal(t, []string{heartbeat.Name, "memory:set_detail"}, req.Without)
 		assert.Equal(t, "In Alfama, Lisbon, Portugal", req.Title)
 		assert.Equal(t, registryschema.EventRequest{Session: move.Session, Source: positionSource}.RunID(), ids[0])
 		var input struct {

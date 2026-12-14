@@ -506,6 +506,18 @@ func (t *Telegram) toMessage(ctx context.Context, group []*message) (messaging.M
 	}
 	result.Code = startCode(m.Text)
 
+	// A location, or place, which was shared in a chat with the person
+	// alone, is where they are. One which is live is where they were when
+	// they started sharing it, as its updates, which are edits, aren't
+	// received.
+	if m.Chat.Type == "private" {
+		if l := m.Location; l != nil {
+			result.Position = &messaging.Position{Lat: l.Latitude, Lon: l.Longitude}
+		} else if v := m.Venue; v != nil {
+			result.Position = &messaging.Position{Lat: v.Location.Latitude, Lon: v.Location.Longitude}
+		}
+	}
+
 	// The files sent with it, and the others of its album, named after
 	// when they were sent, in the person's time zone, unless they were sent
 	// with names, which are downloaded once they're opened, so a chat which
@@ -540,7 +552,7 @@ func (t *Telegram) toMessage(ctx context.Context, group []*message) (messaging.M
 		}
 		result.Attachments = append(result.Attachments, attachment)
 	}
-	if strings.TrimSpace(result.Text) == "" && len(result.Attachments) == 0 {
+	if strings.TrimSpace(result.Text) == "" && len(result.Attachments) == 0 && result.Position == nil {
 		return messaging.Message{}, false
 	}
 	return result, true

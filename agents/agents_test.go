@@ -161,10 +161,18 @@ func Test_Position(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(message, "<system-reminder>\nNow: 16:00\n</system-reminder>\n"), message)
 	assert.Equal(t, 1, strings.Count(message, "<system-reminder>"))
+	assert.Contains(t, message, "wasn't known before")
+
+	// One which was somewhere else is another place
+	message, err = meta.Message(json.RawMessage(`{"move":{"from":"Mitte, Berlin, Germany","to":"Alfama, Lisbon, Portugal"},"context":"Now: 16:00"}`))
+	require.NoError(t, err)
+	assert.Contains(t, message, "another place from before:\n")
+	assert.NotContains(t, message, "wasn't known")
 	for _, input := range []string{`{"move":{}}`, `{"context":"x"}`} {
 		_, err = meta.Message(json.RawMessage(input))
 		assert.Error(t, err, input)
 	}
 	assert.Empty(t, meta.Tools)
 	assert.Nil(t, meta.Model)
+	assert.Contains(t, types.Value(meta.System), "don't set them")
 }

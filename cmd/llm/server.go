@@ -312,7 +312,7 @@ func (runner *RunServer) withToolkit(ctx server.Cmd, b *broadcaster.Broadcaster,
 		files := func(fctx context.Context, session uuid.UUID, uri string) (messaging.File, io.ReadCloser, error) {
 			return openFile(res, workspaces, endpoint())(fctx, session, uri)
 		}
-		m, err := newServerMessaging(ctx, tools, events, res, func() *time.Location { return mem.Details().Zone() }, messaging.WithBroadcaster(b), messaging.WithFiles(files), messaging.WithLinks(func(text string) string { return linkWorkspaceFiles(text, endpoint()) }), messaging.WithSessions(sessions.Exists))
+		m, err := newServerMessaging(ctx, tools, events, res, func() *time.Location { return mem.Details().Zone() }, messaging.WithBroadcaster(b), messaging.WithFiles(files), messaging.WithLinks(func(text string) string { return linkWorkspaceFiles(text, endpoint()) }), messaging.WithSessions(sessions.Exists), messaging.WithPosition(sharePosition(mem)))
 		if err != nil {
 			return err
 		} else if m != nil {

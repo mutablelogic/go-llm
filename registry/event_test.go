@@ -154,6 +154,16 @@ func Test_RunEvent(t *testing.T) {
 	}
 	assert.True(t, helped, "the helper was run")
 
+	// A tool which is named isn't given, though the other tools of its
+	// namespace are
+	p.replies = append(p.replies, reply())
+	asked = len(p.asked)
+	_, err = r.RunEvent(ctx, event, schema.RunEventRequest{Session: parent.ID, Input: input, Without: []string{"heartbeat", "weather:forecast"}}, nil)
+	require.NoError(t, err)
+	require.Greater(t, len(p.asked), asked)
+	assert.Contains(t, p.asked[asked].tools, "weather__current")
+	assert.NotContains(t, p.asked[asked].tools, "weather__forecast")
+
 	// A run isn't stored, when the session's messages are forgotten as it
 	// runs, as a chat's reply isn't
 	p.delay = 300 * time.Millisecond

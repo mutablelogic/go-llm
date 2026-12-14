@@ -46,6 +46,7 @@ type Messaging struct {
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
 	chat        ChatFunc
+	position    PositionFunc
 	session     SessionFunc
 	open        OpenFunc
 	links       LinkFunc
@@ -165,6 +166,7 @@ func New(store Store, opts ...Opt) (*Messaging, error) {
 		broadcaster: o.broadcaster,
 		tracer:      o.tracer,
 		chat:        o.chat,
+		position:    o.position,
 		session:     o.session,
 		open:        o.open,
 		links:       o.links,
@@ -536,6 +538,7 @@ func (m *Messaging) received(ctx context.Context, logger *slog.Logger, provider 
 		attribute.Bool("arg.code", message.Code != ""),
 		attribute.Int("arg.text", len(message.Text)),
 		attribute.Int("arg.attachments", len(message.Attachments)),
+		attribute.Bool("arg.position", message.Position != nil),
 	)
 	defer func() { endSpan(err) }()
 
@@ -558,7 +561,7 @@ func (m *Messaging) received(ctx context.Context, logger *slog.Logger, provider 
 	} else if !ok {
 		logger.InfoContext(ctx, "message from a chat which isn't connected ignored", "provider", provider.Name(), "address", message.Address, "chat", message.Title)
 		return nil
-	} else if (strings.TrimSpace(message.Text) == "" && len(message.Attachments) == 0) || m.chat == nil {
+	} else if !m.chats(message) && !m.positions(message) {
 		return nil
 	}
 	if !m.enqueue(ctx, logger, received{channel: channel, message: message, span: trace.SpanContextFromContext(ctx)}) {
@@ -700,6 +703,19 @@ func (m *Messaging) handle(ctx context.Context, logger *slog.Logger, r received)
 	)
 	defer func() { endSpan(err) }()
 
+	// A position which was shared sets where the person is, in turn with
+	// the session's messages, and isn't sent to the session as a message,
+	// so it isn't answered, apart from by what setting it does, such as
+	// telling the session they're somewhere else
+	if m.positions(r.message) {
+		if err := m.position(ctx, r.channel, *r.message.Position); err != nil {
+			logger.WarnContext(ctx, "position not set", "provider", r.channel.Provider, "session", r.channel.Session, "error", err.Error())
+		}
+	}
+	if !m.chats(r.message) {
+		return
+	}
+
 	// What's happening, such as what the tools it calls are doing, is shown
 	// in a message, once the reply has taken a while, which is deleted once
 	// it's replied
@@ -727,6 +743,18 @@ func (m *Messaging) handle(ctx context.Context, logger *slog.Logger, r received)
 	if _, err := provider.Send(ctx, r.channel.Address, text); err != nil {
 		logger.ErrorContext(ctx, "message not sent", "provider", provider.Name(), "session", r.channel.Session, "error", err.Error())
 	}
+}
+
+// chats returns whether the message is sent to the session, which it is
+// when it has text, or files, and there's a function which sends it
+func (m *Messaging) chats(message Message) bool {
+	return m.chat != nil && (strings.TrimSpace(message.Text) != "" || len(message.Attachments) > 0)
+}
+
+// positions returns whether the message sets where the person is, which it
+// does when it has a position, and there's a function which sets it
+func (m *Messaging) positions(message Message) bool {
+	return m.position != nil && message.Position != nil
 }
 
 // typing shows, in the chat, that a reply is being written, when the

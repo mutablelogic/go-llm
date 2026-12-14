@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -662,4 +663,96 @@ func Test_Messaging_Tracing(t *testing.T) {
 	assert.Equal(t, chat.SpanID(), handle.SpanContext().SpanID())
 	assert.Equal(t, received.SpanContext().SpanID(), handle.Parent().SpanID())
 	assert.Contains(t, received.Attributes(), attribute.String("arg.address", "1"))
+}
+
+func Test_Messaging_Position(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := newFake("fake")
+	chats := make(chan messaging.Message, 2)
+	positions := make(chan string, 2)
+	m, err := messaging.New(messaging.NewStore(), messaging.WithProvider(provider), messaging.WithChat(func(_ context.Context, _ schema.Channel, message messaging.Message, _ func(string)) error {
+		chats <- message
+		return nil
+	}), messaging.WithPosition(func(_ context.Context, channel schema.Channel, position messaging.Position) error {
+		positions <- fmt.Sprintf("%s %s %v,%v", channel.Provider, channel.Session, position.Lat, position.Lon)
+		return nil
+	}))
+	require.NoError(t, err)
+	go m.Run(ctx, nil)
+	id := uuid.New()
+	link, _, err := m.Connect(ctx, id, "")
+	require.NoError(t, err)
+	provider.incoming <- messaging.Message{Address: "1", Code: code(t, link)}
+
+	// A position, alone, sets where the person is, for the chat's session,
+	// and isn't sent to it
+	provider.incoming <- messaging.Message{Address: "1", Position: &messaging.Position{Lat: 38.71, Lon: -9.13}}
+	select {
+	case position := <-positions:
+		assert.Equal(t, "fake "+id.String()+" 38.71,-9.13", position)
+	case <-time.After(time.Second):
+		t.Fatal("the position wasn't set")
+	}
+
+	// A message after it is sent, and it wasn't
+	provider.incoming <- messaging.Message{Address: "1", Text: "hello"}
+	select {
+	case message := <-chats:
+		assert.Equal(t, "hello", message.Text)
+	case <-time.After(time.Second):
+		t.Fatal("the message wasn't sent")
+	}
+
+	// A chat which isn't connected doesn't set it
+	provider.incoming <- messaging.Message{Address: "2", Position: &messaging.Position{Lat: 52.52, Lon: 13.4}}
+	select {
+	case position := <-positions:
+		t.Fatal("set from a chat which isn't connected:", position)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	_, err = messaging.New(messaging.NewStore(), messaging.WithPosition(nil))
+	assert.ErrorIs(t, err, llm.ErrBadParameter)
+}
+
+func Test_Messaging_SlowPosition(t *testing.T) {
+	// A position which takes a while to set doesn't keep another chat's
+	// messages waiting, and the chat's own message after it waits its turn
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := newFake("fake")
+	chats := make(chan string, 4)
+	release := make(chan struct{})
+	m, err := messaging.New(messaging.NewStore(), messaging.WithProvider(provider), messaging.WithChat(func(_ context.Context, _ schema.Channel, message messaging.Message, _ func(string)) error {
+		chats <- message.Address + ":" + message.Text
+		return nil
+	}), messaging.WithPosition(func(context.Context, schema.Channel, messaging.Position) error {
+		<-release
+		return nil
+	}))
+	require.NoError(t, err)
+	go m.Run(ctx, nil)
+	for _, address := range []string{"1", "2"} {
+		link, _, err := m.Connect(ctx, uuid.New(), "")
+		require.NoError(t, err)
+		provider.incoming <- messaging.Message{Address: address, Code: code(t, link)}
+	}
+
+	provider.incoming <- messaging.Message{Address: "1", Position: &messaging.Position{Lat: 38.71, Lon: -9.13}}
+	provider.incoming <- messaging.Message{Address: "1", Text: "after"}
+	provider.incoming <- messaging.Message{Address: "2", Text: "other"}
+	select {
+	case got := <-chats:
+		assert.Equal(t, "2:other", got)
+	case <-time.After(time.Second):
+		t.Fatal("another chat's message waited for the position")
+	}
+	close(release)
+	select {
+	case got := <-chats:
+		assert.Equal(t, "1:after", got)
+	case <-time.After(time.Second):
+		t.Fatal("the chat's message wasn't sent after its position")
+	}
 }

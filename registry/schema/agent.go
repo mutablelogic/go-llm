@@ -708,7 +708,7 @@ func blockStyle(node *yaml.Node) {
 type RunEventRequest struct {
 	Session uuid.UUID       `json:"session" help:"Identifier of the session the event is for, whose model it's run with" example:"3b241101-e2bb-4255-8caf-4136c566a962"`
 	Agent   string          `json:"agent,omitempty" help:"Name of the agent which runs the event, which is event, unless it's given" example:"event" optional:""`
-	Without []string        `json:"without,omitempty" help:"Namespaces of the session's tools which the agent isn't given, such as heartbeat, so an event doesn't schedule events" example:"[\"heartbeat\"]" optional:""`
+	Without []string        `json:"without,omitempty" help:"Namespaces of the session's tools which the agent isn't given, such as heartbeat, so an event doesn't schedule events, or tools, by their canonical names, such as memory:set_detail" example:"[\"heartbeat\"]" optional:""`
 	Input   json.RawMessage `json:"input,omitempty" help:"Input of the agent" example:"{\"title\":\"Morning briefing\",\"prompt\":\"Give David the weather in Berlin today\"}" optional:""`
 
 	// What the event is for, and when it was due, and fired, which its
