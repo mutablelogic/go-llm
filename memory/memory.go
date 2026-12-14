@@ -63,6 +63,7 @@ type Memory struct {
 	store       Store
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
+	lookup      Lookup
 	details     schema.Details
 	now         func() time.Time
 	toolsOnce   sync.Once  // Makes the tools once, so they're the same values
@@ -107,7 +108,7 @@ func New(ctx context.Context, store Store, opts ...Opt) (_ *Memory, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, details: details, now: time.Now}, nil
+	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, lookup: o.lookup, details: details, now: time.Now}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -132,31 +133,18 @@ func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *sche
 	)
 	defer func() { endSpan(err) }()
 
+	if detail != nil {
+		detail = types.Ptr(*detail)
+		detail.Modified = m.modified()
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	details := clone(m.details)
 	if err := details.Set(field, detail); err != nil {
 		return schema.Details{}, err
-	}
-
-	// Nothing is written, or published, when it's as it was
-	before, after := m.details.Get(field), details.Get(field)
-	if equal(before, after) {
-		return details, nil
-	} else if err := m.store.PutDetails(ctx, details); err != nil {
+	} else if err := m.commit(ctx, details, "", field); err != nil {
 		return schema.Details{}, err
-	}
-	m.details = details
-
-	// Publish the change, under the lock, so the events are in the order of
-	// the changes, which doesn't wait
-	switch {
-	case before == nil:
-		m.publish(eventschema.ChangeCreate, field, after)
-	case after == nil:
-		m.publish(eventschema.ChangeDelete, field, nil)
-	default:
-		m.publish(eventschema.ChangeUpdate, field, after)
 	}
 	return clone(details), nil
 }
@@ -327,6 +315,45 @@ func (m *Memory) publishMemory(action eventschema.ChangeAction, memory schema.Me
 	m.broadcaster.Publish(event)
 }
 
+// modified returns when a detail is set, now, in UTC, as it's kept, without
+// the monotonic clock's reading
+func (m *Memory) modified() time.Time {
+	return m.now().UTC().Round(0)
+}
+
+// commit keeps the details, which the memory's lock is held for, when a
+// field's detail changed, or the force field's always, such as for when it
+// was set, and publishes the changes, under the lock, so the events are in
+// the order of the changes, which doesn't wait
+func (m *Memory) commit(ctx context.Context, details schema.Details, force schema.Field, fields ...schema.Field) error {
+	var changed []schema.Field
+	for _, field := range fields {
+		if field == force || !m.details.Get(field).Equal(details.Get(field)) {
+			changed = append(changed, field)
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	} else if err := m.store.PutDetails(ctx, details); err != nil {
+		return err
+	}
+	before := m.details
+	m.details = details
+	for _, field := range changed {
+		switch before, after := before.Get(field), details.Get(field); {
+		case before == nil && after == nil:
+			continue
+		case before == nil:
+			m.publish(eventschema.ChangeCreate, field, after)
+		case after == nil:
+			m.publish(eventschema.ChangeDelete, field, nil)
+		default:
+			m.publish(eventschema.ChangeUpdate, field, after)
+		}
+	}
+	return nil
+}
+
 // publish publishes the change to the detail of the field, when the memory
 // has a broadcaster, with the detail, when there is one
 func (m *Memory) publish(action eventschema.ChangeAction, field schema.Field, detail *schema.Detail) {
@@ -345,14 +372,6 @@ func (m *Memory) publish(action eventschema.ChangeAction, field schema.Field, de
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
-
-// equal returns whether the details are the same, or both nil
-func equal(a, b *schema.Detail) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
 
 // clone returns a copy of the details, whose details are copies, so
 // changing it doesn't change them

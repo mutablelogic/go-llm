@@ -98,6 +98,9 @@ func systemPrompt(details schema.Details, setDetail, memories bool) string {
 	}
 	if location, ok := detail(schema.FieldLocation); ok {
 		sentences = append(sentences, fmt.Sprintf("%s %s in %s.", person, verb(person, "is", "are"), location))
+		if shared := shared(details.Get(schema.FieldLocation), details.Zone()); shared != "" {
+			sentences = append(sentences, shared)
+		}
 		person = "They"
 	}
 	if language, ok := detail(schema.FieldLanguage); ok {
@@ -235,6 +238,26 @@ func join(phrases []string) string {
 		return strings.Join(phrases, "")
 	}
 	return strings.Join(phrases[:len(phrases)-1], ", ") + " or " + phrases[len(phrases)-1]
+}
+
+// shared returns the sentence of where the location's coordinates came from,
+// and when, in the time zone, or UTC, as the system prompt doesn't have the
+// time, so it's cached, or empty, when it has none
+func shared(location *schema.Detail, zone *time.Location) string {
+	if location == nil || location.Position == nil {
+		return ""
+	}
+	sentence := fmt.Sprintf("Their coordinates, to about a kilometre, are %s", location.Position)
+	if source := reminder.Strip(location.Source); source != "" {
+		sentence += ", shared from " + source
+	}
+	if !location.Modified.IsZero() {
+		if zone == nil {
+			zone = time.UTC
+		}
+		sentence += location.Modified.In(zone).Format(" at 2006-01-02 15:04 MST")
+	}
+	return sentence + "."
 }
 
 // times returns the sentence of when the person's messages were sent,

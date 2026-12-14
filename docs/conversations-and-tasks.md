@@ -26,6 +26,7 @@ A conversation is sent to its model within its memory window: the conversation's
 ### What every conversation knows
 
 - **About the person:** their name, the assistant's name, their location, time zone and language, which the `memory` tools set.
+- **Where the person is:** `llm position LAT LON`, or `PUT /api/llm/memory/position`, sets the location from coordinates, rounded to about a kilometre. The place is named with the `geo` tools' server, and the time zone found with WeatherAPI, when they're set up. Neither is set when the person declined to say it.
 - **Memories:** facts kept under keys, with versions, which the assistant searches, keeps and forgets.
 - **Time:** each message is sent with its time, in the person's time zone.
 

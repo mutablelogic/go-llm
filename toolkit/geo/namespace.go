@@ -10,6 +10,7 @@ package geo
 import (
 	"context"
 	"slices"
+	"strings"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
@@ -25,7 +26,8 @@ import (
 
 // namespace is the namespace of the geo tools
 type namespace struct {
-	tools []llm.Tool
+	client *httpclient.Client
+	tools  []llm.Tool
 }
 
 var _ toolkit.Namespace = (*namespace)(nil)
@@ -53,6 +55,7 @@ func New(endpoint string, opts ...client.ClientOpt) (toolkit.Namespace, error) {
 		return nil, err
 	}
 	return &namespace{
+		client: client,
 		tools: []llm.Tool{
 			&search{client: client},
 			&reverse{client: client},
@@ -87,4 +90,24 @@ func (ns *namespace) Watch(ctx context.Context, ch chan<- eventschema.Change) er
 
 func (n namespace) Tools() []llm.Tool {
 	return slices.Clone(n.tools)
+}
+
+// PlaceAt returns the name of the place at the coordinates, such as "Mitte,
+// Berlin, Germany": its part of the city, the city, and the country, which it
+// has, or its address, when it has none of them
+func (n namespace) PlaceAt(ctx context.Context, lat, lon float64) (string, error) {
+	place, err := n.client.Reverse(ctx, &httpclient.ReverseRequest{Lat: lat, Lon: lon, Zoom: httpclient.ZoomNeighbourhood})
+	if err != nil {
+		return "", err
+	}
+	var parts []string
+	for _, part := range []string{place.Address.District(), place.Address.City(), place.Address.Country()} {
+		if part = strings.TrimSpace(part); part != "" && !slices.Contains(parts, part) {
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 {
+		return strings.TrimSpace(place.DisplayName), nil
+	}
+	return strings.Join(parts, ", "), nil
 }

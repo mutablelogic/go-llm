@@ -30,10 +30,11 @@ func Test_Client(t *testing.T) {
 
 	details, err = c.SetDetail(ctx, schema.FieldAssistant, schema.Detail{Value: "Nano"})
 	require.NoError(t, err)
-	assert.Equal(t, &schema.Detail{Value: "Nano"}, details.Assistant)
+	assert.True(t, details.Assistant.Equal(&schema.Detail{Value: "Nano"}), details.Assistant)
+	assert.False(t, details.Assistant.Modified.IsZero())
 	details, err = c.SetDetail(ctx, schema.FieldLocation, schema.Detail{Declined: true})
 	require.NoError(t, err)
-	assert.Equal(t, &schema.Detail{Declined: true}, details.Location)
+	assert.True(t, details.Location.Equal(&schema.Detail{Declined: true}), details.Location)
 
 	details, err = c.ForgetDetail(ctx, schema.FieldAssistant)
 	require.NoError(t, err)
@@ -41,5 +42,15 @@ func Test_Client(t *testing.T) {
 	assert.Equal(t, m.Details(), *details)
 
 	_, err = c.SetDetail(ctx, schema.FieldTimezone, schema.Detail{Value: "Nowhere"})
+	assert.Error(t, err)
+
+	// A position, whose location is declined, sets only the time zone
+	details, err = c.SetPosition(ctx, schema.PositionRequest{Position: schema.Position{Lat: 52.5163, Lon: 13.3777}, Timezone: "Europe/Berlin", Source: "browser"})
+	require.NoError(t, err)
+	assert.True(t, details.Location.Declined)
+	require.NotNil(t, details.Timezone)
+	assert.Equal(t, "Europe/Berlin", details.Timezone.Value)
+	assert.Equal(t, "browser", details.Timezone.Source)
+	_, err = c.SetPosition(ctx, schema.PositionRequest{Position: schema.Position{Lat: 91}})
 	assert.Error(t, err)
 }

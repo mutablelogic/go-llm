@@ -3,6 +3,7 @@ package schema_test
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
@@ -87,4 +88,45 @@ func Test_Details(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &decoded))
 	assert.Equal(t, details, decoded)
 	assert.NoError(t, decoded.Validate())
+}
+
+func Test_Position(t *testing.T) {
+	// A position is rounded to about a kilometre, and must be on Earth
+	position, err := schema.Position{Lat: 52.5163, Lon: -13.3777}.Validate()
+	require.NoError(t, err)
+	assert.Equal(t, schema.Position{Lat: 52.52, Lon: -13.38}, position)
+	assert.Equal(t, "52.52, -13.38", position.String())
+	for _, p := range []schema.Position{{Lat: 90.1}, {Lat: -90.1}, {Lon: 180.1}, {Lon: -180.1}} {
+		_, err := p.Validate()
+		assert.ErrorIs(t, err, llm.ErrBadParameter, p)
+	}
+
+	// Only a location has one, which is rounded, and not when it's declined
+	detail, err := schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 52.5163, Lon: 13.3777}, Source: " browser "}.Validate(schema.FieldLocation)
+	require.NoError(t, err)
+	assert.Equal(t, &schema.Position{Lat: 52.52, Lon: 13.38}, detail.Position)
+	assert.Equal(t, "browser", detail.Source)
+	for field, d := range map[schema.Field]schema.Detail{
+		schema.FieldTimezone: {Value: "Europe/Berlin", Position: &schema.Position{}},
+		schema.FieldLocation: {Declined: true, Position: &schema.Position{}},
+	} {
+		_, err := d.Validate(field)
+		assert.ErrorIs(t, err, llm.ErrBadParameter, field)
+	}
+
+	// A copy of a detail has a copy of its position
+	var details schema.Details
+	require.NoError(t, details.Set(schema.FieldLocation, &detail))
+	details.Get(schema.FieldLocation).Position.Lat = 0
+	assert.Equal(t, 52.52, details.Get(schema.FieldLocation).Position.Lat)
+}
+
+func Test_DetailEqual(t *testing.T) {
+	a := &schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 1, Lon: 2}, Modified: time.Now()}
+	assert.True(t, a.Equal(&schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 1, Lon: 2}}))
+	assert.False(t, a.Equal(&schema.Detail{Value: "Berlin"}))
+	assert.False(t, a.Equal(&schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 1, Lon: 3}}))
+	assert.False(t, a.Equal(&schema.Detail{Value: "Berlin", Position: &schema.Position{Lat: 1, Lon: 2}, Source: "browser"}))
+	assert.False(t, a.Equal(nil))
+	assert.True(t, (*schema.Detail)(nil).Equal(nil))
 }

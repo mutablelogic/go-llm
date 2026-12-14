@@ -1,9 +1,13 @@
 package geo_test
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	geo "github.com/mutablelogic/go-llm/toolkit/geo"
 	assert "github.com/stretchr/testify/assert"
@@ -35,4 +39,30 @@ func TestNamespace(t *testing.T) {
 	ns, err = geo.New(" ")
 	assert.Error(t, err)
 	assert.Nil(t, ns)
+}
+
+func TestPlaceAt(t *testing.T) {
+	// The part of the city, the city, and the country, without repeats, or
+	// the address, when there are none
+	for response, want := range map[string]string{
+		`{"display_name":"1, Street, Berlin","address":{"suburb":"Mitte","city":"Berlin","country":"Germany"}}`: "Mitte, Berlin, Germany",
+		`{"display_name":"Monaco","address":{"city":"Monaco","country":"Monaco"}}`:                              "Monaco",
+		`{"display_name":"Atlantic Ocean","address":{}}`:                                                        "Atlantic Ocean",
+	} {
+		var zoom string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			zoom = r.URL.Query().Get("zoom")
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(response))
+		}))
+		ns, err := geo.New(server.URL, client.OptRateLimit(0))
+		require.NoError(t, err)
+		place, err := ns.(interface {
+			PlaceAt(context.Context, float64, float64) (string, error)
+		}).PlaceAt(t.Context(), 52.52, 13.38)
+		server.Close()
+		require.NoError(t, err)
+		assert.Equal(t, want, place)
+		assert.Equal(t, "14", zoom)
+	}
 }

@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,8 +23,27 @@ type Field string
 // to say it, so it isn't in the system prompt. A field which isn't known,
 // as it was never said, or was forgotten, has no detail.
 type Detail struct {
-	Value    string `json:"value,omitempty" help:"The detail, such as a name"`
-	Declined bool   `json:"declined,omitempty" help:"The person declined to say it, so it isn't in the system prompt"`
+	Value    string    `json:"value,omitempty" help:"The detail, such as a name"`
+	Declined bool      `json:"declined,omitempty" help:"The person declined to say it, so it isn't in the system prompt"`
+	Position *Position `json:"position,omitempty" help:"Coordinates of the location, rounded to about a kilometre, when they were shared"`
+	Source   string    `json:"source,omitempty" help:"Where the detail came from, such as browser, or telegram, or none, when the assistant, or the person, set it"`
+	Modified time.Time `json:"modified,omitzero" help:"When the detail was set"`
+}
+
+// Position is coordinates, rounded to about a kilometre, which is all that's
+// kept of where someone is
+type Position struct {
+	Lat float64 `json:"lat" help:"Latitude, from -90 to 90" min:"-90" max:"90"`
+	Lon float64 `json:"lon" help:"Longitude, from -180 to 180" min:"-180" max:"180"`
+}
+
+// PositionRequest is where the person is, such as from their browser, or a
+// location they shared in a chat, which sets their location, named by the
+// place there, and their time zone, unless they declined to say them
+type PositionRequest struct {
+	Position
+	Timezone string `json:"timezone,omitempty" help:"The person's time zone, by its IANA name, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be"`
+	Source   string `json:"source,omitempty" help:"Where the position came from, such as browser, or telegram"`
 }
 
 // Details are the details which the memory keeps, each of which is nil when
@@ -52,6 +73,10 @@ const (
 	FieldTimezone  Field = "timezone"
 	FieldLanguage  Field = "language"
 )
+
+// positionPrecision is the places of decimals a position is rounded to, about
+// a kilometre
+const positionPrecision = 2
 
 // Fields are the fields, in the order they're described
 var Fields = []Field{FieldName, FieldAssistant, FieldLocation, FieldTimezone, FieldLanguage}
@@ -93,8 +118,10 @@ func (d Detail) Validate(field Field) (Detail, error) {
 	switch {
 	case !field.Valid():
 		return Detail{}, llm.ErrBadParameter.Withf("unknown detail %q", field)
-	case d.Declined && d.Value != "":
+	case d.Declined && (d.Value != "" || d.Position != nil):
 		return Detail{}, llm.ErrBadParameter.Withf("%s is declined, so it can't have a value", field)
+	case d.Position != nil && field != FieldLocation:
+		return Detail{}, llm.ErrBadParameter.Withf("%s can't have a position", field)
 	case d.Declined:
 		return d, nil
 	case d.Value == "":
@@ -105,7 +132,50 @@ func (d Detail) Validate(field Field) (Detail, error) {
 			return Detail{}, llm.ErrBadParameter.Withf("unknown time zone %q, which must be an IANA name, such as Europe/Berlin", d.Value)
 		}
 	}
+	if d.Position != nil {
+		position, err := d.Position.Validate()
+		if err != nil {
+			return Detail{}, err
+		}
+		d.Position = &position
+	}
+	d.Source = strings.TrimSpace(d.Source)
 	return d, nil
+}
+
+// Equal returns whether the details are the same, apart from when they were
+// set, or both nil
+func (d *Detail) Equal(other *Detail) bool {
+	if d == nil || other == nil {
+		return d == other
+	}
+	a, b := *d, *other
+	if (a.Position == nil) != (b.Position == nil) || (a.Position != nil && *a.Position != *b.Position) {
+		return false
+	}
+	a.Position, b.Position = nil, nil
+	a.Modified, b.Modified = time.Time{}, time.Time{}
+	return a == b
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS - POSITION
+
+// Validate returns the position, rounded to about a kilometre, or
+// ErrBadParameter when it isn't on Earth
+func (p Position) Validate() (Position, error) {
+	if math.IsNaN(p.Lat) || math.Abs(p.Lat) > 90 {
+		return Position{}, llm.ErrBadParameter.With("the latitude isn't from -90 to 90")
+	} else if math.IsNaN(p.Lon) || math.Abs(p.Lon) > 180 {
+		return Position{}, llm.ErrBadParameter.With("the longitude isn't from -180 to 180")
+	}
+	scale := math.Pow(10, positionPrecision)
+	return Position{Lat: math.Round(p.Lat*scale) / scale, Lon: math.Round(p.Lon*scale) / scale}, nil
+}
+
+// String returns the position, such as 52.52, 13.4
+func (p Position) String() string {
+	return strconv.FormatFloat(p.Lat, 'f', -1, 64) + ", " + strconv.FormatFloat(p.Lon, 'f', -1, 64)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -115,6 +185,10 @@ func (d Detail) Validate(field Field) (Detail, error) {
 func (d Details) Get(field Field) *Detail {
 	if p := d.field(field); p != nil && *p != nil {
 		detail := **p
+		if detail.Position != nil {
+			position := *detail.Position
+			detail.Position = &position
+		}
 		return &detail
 	}
 	return nil
@@ -210,7 +284,9 @@ func (r DetailRow) Cell(col int) tui.CellText {
 		}
 		return "known"
 	case 2:
-		if r.Detail != nil {
+		if r.Detail != nil && r.Detail.Position != nil {
+			return r.Detail.Value + " (" + r.Detail.Position.String() + ")"
+		} else if r.Detail != nil {
 			return r.Detail.Value
 		}
 	}

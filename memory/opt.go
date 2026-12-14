@@ -16,6 +16,7 @@ type Opt func(*opt) error
 type opt struct {
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
+	lookup      Lookup
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -54,6 +55,20 @@ func WithBroadcaster(b *broadcaster.Broadcaster) Opt {
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opt) error {
 		o.tracer = tracer
+		return nil
+	}
+}
+
+// WithLookup sets what names the place at a position, and finds its time
+// zone, when the person's position is set, such as from their browser, or a
+// location they shared in a chat. Without it, the location is the position's
+// coordinates, and the time zone is only set when it's given.
+func WithLookup(lookup Lookup) Opt {
+	return func(o *opt) error {
+		if lookup == nil {
+			return llm.ErrBadParameter.With("missing lookup")
+		}
+		o.lookup = lookup
 		return nil
 	}
 }

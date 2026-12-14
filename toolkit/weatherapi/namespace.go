@@ -3,6 +3,7 @@ package weatherapi
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
@@ -18,7 +19,8 @@ import (
 
 // namespace is the namespace of the WeatherAPI tools
 type namespace struct {
-	tools []llm.Tool
+	client *httpclient.Client
+	tools  []llm.Tool
 }
 
 var _ toolkit.Namespace = (*namespace)(nil)
@@ -39,6 +41,7 @@ func New(apiKey string, opts ...client.ClientOpt) (toolkit.Namespace, error) {
 		return nil, err
 	}
 	return &namespace{
+		client: client,
 		tools: []llm.Tool{
 			&currentWeather{client: client},
 			&forecastWeather{client: client},
@@ -75,4 +78,18 @@ func (ns *namespace) Watch(ctx context.Context, ch chan<- eventschema.Change) er
 
 func (n namespace) Tools() []llm.Tool {
 	return slices.Clone(n.tools)
+}
+
+// TimezoneAt returns the time zone at the coordinates, by its IANA name, such
+// as Europe/Berlin, from the current weather there, or ErrNotFound, when
+// WeatherAPI doesn't say it
+func (n namespace) TimezoneAt(ctx context.Context, lat, lon float64) (string, error) {
+	query := strconv.FormatFloat(lat, 'f', -1, 64) + "," + strconv.FormatFloat(lon, 'f', -1, 64)
+	weather, err := n.client.Current(ctx, &httpclient.CurrentWeatherRequest{Query: query})
+	if err != nil {
+		return "", err
+	} else if weather.Location == nil || weather.Location.Timezone == "" {
+		return "", llm.ErrNotFound.With("no time zone at the coordinates")
+	}
+	return weather.Location.Timezone, nil
 }
