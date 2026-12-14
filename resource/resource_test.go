@@ -243,12 +243,19 @@ func Test_Clean(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = r.Create(ctx, schema.ResourceMeta{Session: &gone}, strings.NewReader("gone"))
 	require.NoError(t, err)
+	_, _, err = r.Create(ctx, schema.ResourceMeta{Session: &gone}, strings.NewReader("gone too"))
+	require.NoError(t, err)
+	keptToo, _, err := r.Create(ctx, schema.ResourceMeta{Session: &session}, strings.NewReader("kept too"))
+	require.NoError(t, err)
 	_, _, err = store.Write(ctx, strings.NewReader("orphan"))
 	require.NoError(t, err)
 
 	// Nothing on its own is deleted before the retention, but content which
-	// no resource refers to is, and a resource whose session doesn't exist
+	// no resource refers to is, and a resource whose session doesn't exist.
+	// Each session is checked once, however many resources it has.
+	checks := map[uuid.UUID]int{}
 	r.session = func(_ context.Context, id uuid.UUID) error {
+		checks[id]++
 		if id == gone {
 			return llm.ErrNotFound
 		}
@@ -256,12 +263,13 @@ func Test_Clean(t *testing.T) {
 	}
 	*now = now.Add(schema.DefaultRetention - time.Minute)
 	r.Clean(ctx, nil)
+	assert.Equal(t, map[uuid.UUID]int{session: 1, gone: 1}, checks, "each session is checked once")
 	list, err := store.List(ctx)
 	require.NoError(t, err)
-	assert.Len(t, list, 2)
+	assert.Len(t, list, 3)
 	contents, err := store.Contents(ctx)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{alone.Hash, kept.Hash}, contents)
+	assert.ElementsMatch(t, []string{alone.Hash, kept.Hash, keptToo.Hash}, contents)
 
 	// Using it keeps it, until it isn't used for the retention
 	_, err = r.Resource(ctx, alone.URI(), nil)
@@ -276,7 +284,7 @@ func Test_Clean(t *testing.T) {
 	assert.ErrorIs(t, err, llm.ErrNotFound)
 	contents, err = store.Contents(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{kept.Hash}, contents, "a resource in a session is kept")
+	assert.ElementsMatch(t, []string{kept.Hash, keptToo.Hash}, contents, "a resource in a session is kept")
 }
 
 func Test_Run(t *testing.T) {

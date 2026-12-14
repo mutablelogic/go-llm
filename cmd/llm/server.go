@@ -139,10 +139,7 @@ func (runner *RunServer) Run(ctx server.Cmd) error {
 	}
 
 	// A session exists, when the session store has it
-	sessionExists := func(ctx context.Context, id uuid.UUID) error {
-		_, err := sessions.Get(ctx, id)
-		return err
-	}
+	sessionExists := sessions.Exists
 
 	// Serve the web UI, when it's built in, and its configuration, alongside
 	// the API, grouping its operations with the server's OpenAPI
@@ -288,10 +285,7 @@ func (runner *RunServer) withToolkit(ctx server.Cmd, b *broadcaster.Broadcaster,
 		files := func(fctx context.Context, session uuid.UUID, uri string) (messaging.File, io.ReadCloser, error) {
 			return openFile(res, workspaces, endpoint())(fctx, session, uri)
 		}
-		m, err := newServerMessaging(ctx, tools, events, res, func() *time.Location { return mem.Details().Zone() }, messaging.WithBroadcaster(b), messaging.WithFiles(files), messaging.WithLinks(func(text string) string { return linkWorkspaceFiles(text, endpoint()) }), messaging.WithSessions(func(ctx context.Context, id uuid.UUID) error {
-			_, err := sessions.Get(ctx, id)
-			return err
-		}))
+		m, err := newServerMessaging(ctx, tools, events, res, func() *time.Location { return mem.Details().Zone() }, messaging.WithBroadcaster(b), messaging.WithFiles(files), messaging.WithLinks(func(text string) string { return linkWorkspaceFiles(text, endpoint()) }), messaging.WithSessions(sessions.Exists))
 		if err != nil {
 			return err
 		} else if m != nil {

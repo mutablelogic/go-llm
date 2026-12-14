@@ -96,17 +96,19 @@ func (r *Manager) Clean(ctx context.Context, logger *slog.Logger) {
 		return
 	}
 
-	// The resources which aren't needed
+	// The resources which aren't needed, whose sessions are each checked
+	// once, as a session has many resources
 	now := r.now()
 	deleted := 0
+	sessions := make(map[uuid.UUID]bool)
 	for _, resource := range all {
-		if !r.expired(ctx, resource, now) {
+		if !r.expired(ctx, resource, now, sessions) {
 			continue
 		}
 		// It's deleted only when it still isn't needed, as it may have been
 		// used since it was listed
 		_, err := r.store.Delete(ctx, resource.Key(), func(current schema.Resource) error {
-			if !r.expired(ctx, current, now) {
+			if !r.expired(ctx, current, now, sessions) {
 				return errNotExpired
 			}
 			return nil
@@ -140,14 +142,21 @@ func (r *Manager) Clean(ctx context.Context, logger *slog.Logger) {
 // PRIVATE METHODS
 
 // expired returns whether the resource isn't needed: it's on its own, and
-// wasn't used for the retention, or its session doesn't exist
-func (r *Manager) expired(ctx context.Context, resource schema.Resource, now time.Time) bool {
+// wasn't used for the retention, or its session doesn't exist, which is
+// checked once, and kept in the sessions, which are a pass's, as a session
+// which is gone doesn't come back, and one which goes is cleaned the next
+func (r *Manager) expired(ctx context.Context, resource schema.Resource, now time.Time, sessions map[uuid.UUID]bool) bool {
 	if resource.Session == nil {
 		return now.Sub(resource.Used) >= r.retention
 	} else if r.session == nil {
 		return false
 	}
-	return errors.Is(r.session(ctx, *resource.Session), llm.ErrNotFound)
+	gone, ok := sessions[*resource.Session]
+	if !ok {
+		gone = errors.Is(r.session(ctx, *resource.Session), llm.ErrNotFound)
+		sessions[*resource.Session] = gone
+	}
+	return gone
 }
 
 // removeUnreferenced removes the content which no resource refers to, and

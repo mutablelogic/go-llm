@@ -97,6 +97,18 @@ func (s *sessionStore) Get(_ context.Context, id uuid.UUID) (schema.Session, err
 	return s.read(id)
 }
 
+// Exists returns nil when the session with the identifier exists, or
+// ErrNotFound when there's none, without reading its file, which, as it's
+// replaced by a rename, needs no lock, so it's cheap however long the
+// session is, and isn't held up by what's read or written
+func (s *sessionStore) Exists(_ context.Context, id uuid.UUID) error {
+	info, err := os.Stat(s.path(id))
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return llm.ErrNotFound.Withf("session %q", id)
+	}
+	return err
+}
+
 // List returns the sessions, without their messages, most recently modified
 // first, from the request's offset, and at most its limit of them, and how
 // many there are. A file which can't be read as a session is skipped.
