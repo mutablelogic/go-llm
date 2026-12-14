@@ -12,8 +12,8 @@ import (
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
 	schema "github.com/mutablelogic/go-llm/registry/schema"
+	session "github.com/mutablelogic/go-llm/session"
 	file "github.com/mutablelogic/go-llm/session/file"
-	sqlite "github.com/mutablelogic/go-llm/session/sqlite"
 )
 
 // This file moves the sessions which were kept before the database: in the
@@ -34,15 +34,28 @@ const (
 )
 
 ///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// importer is a store which creates a session as it is, such as the SQLite
+// store, which sessions are moved to
+type importer interface {
+	Import(context.Context, schema.Session) error
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
 
 // migrateSessions moves the sessions which the defaults have, and the
 // files of the directory, to the store, which keeps a session it has
 // already. The sessions are removed from the defaults, and each file is
 // renamed, with migratedSuffix, once it's moved.
-func migrateSessions(ctx context.Context, logger *slog.Logger, d defaults, dir string, store *sqlite.Store) error {
+func migrateSessions(ctx context.Context, logger *slog.Logger, d defaults, dir string, sessions session.Store) error {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
+	}
+	store, ok := sessions.(importer)
+	if !ok {
+		return llm.ErrNotImplemented.With("sessions can't be moved to the store")
 	}
 
 	// The sessions of the defaults

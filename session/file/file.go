@@ -1,5 +1,7 @@
 // Package file is a store of the registry's sessions in a directory, of a
-// file of each session, with its messages, as JSON
+// file of each session, with its messages, as JSON. It's kept so sessions
+// are moved from it to the SQLite store, and will be deprecated once they
+// have been, in favour of package sqlite.
 package file
 
 import (
