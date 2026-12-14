@@ -12,7 +12,6 @@ import (
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
-	aftership "github.com/mutablelogic/go-llm/webhook/protocol/aftership"
 	generic "github.com/mutablelogic/go-llm/webhook/protocol/generic"
 	github "github.com/mutablelogic/go-llm/webhook/protocol/github"
 	pidgeon "github.com/mutablelogic/go-llm/webhook/protocol/pidgeon"
@@ -78,10 +77,9 @@ const Default = generic.Name
 
 // protocols are the protocols, by their names, which a new one is added to
 var protocols = map[string]Protocol{
-	generic.Name:   generic.New(),
-	github.Name:    github.New(),
-	aftership.Name: aftership.New(),
-	pidgeon.Name:   pidgeon.New(),
+	generic.Name: generic.New(),
+	github.Name:  github.New(),
+	pidgeon.Name: pidgeon.New(),
 }
 
 // commonHeaders are the headers which are kept, of every call
