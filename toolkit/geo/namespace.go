@@ -36,9 +36,10 @@ var _ toolkit.Namespace = (*namespace)(nil)
 // Name is the name of the namespace of the geo tools
 const Name = "geo"
 
-// systemPrompt says when the tools are used, as the server they use is shared,
-// and how its data is attributed
-const systemPrompt = `The geo tools find places, from OpenStreetMap. Use them only when the person asks about a place, or what's near them, and not for searches the person didn't ask for, such as in scheduled tasks, or one after another to cover an area. When you show places, say they're from OpenStreetMap.`
+// systemPrompt says how the tools are used, that places near coordinates are a
+// sample, how their data is attributed, and when they aren't used, as the
+// server they use is shared
+const systemPrompt = `Find places with geo:search: by name or address, with query alone, or of a kind near coordinates, with a kind as query, such as pharmacy, and near. Results near coordinates are ordered by distance, but they're a sample, not every place: don't call them the nearest. radius is in kilometres, 2 when it isn't given. Ask for details when the answer needs opening hours, a website, or access, such as for wheelchairs. Name what's at coordinates with geo:reverse. Say the places are from OpenStreetMap, once in an answer, not for each place. Don't search for places the person didn't ask about, such as in scheduled tasks, or search one area after another to cover a larger one.`
 
 ////////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -71,8 +72,7 @@ func (namespace) Description() string {
 	return "Places from OpenStreetMap: by name or address, of a kind nearby, and at coordinates"
 }
 
-// SystemPrompt returns when the tools are used, and how their places are
-// attributed
+// SystemPrompt returns how the tools are used, and when they aren't
 func (namespace) SystemPrompt() string {
 	return systemPrompt
 }
