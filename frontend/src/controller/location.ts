@@ -17,7 +17,7 @@ import type { NotificationController } from '@mutablelogic/go-server/notificatio
 // position found in the last few minutes, when there is one
 const options: PositionOptions = {
     enableHighAccuracy: false,
-    timeout: 20_000,
+    timeout: 30_000,
     maximumAge: 5 * 60_000,
 };
 
@@ -25,8 +25,8 @@ const options: PositionOptions = {
 // its error's code
 const errors: Record<number, string> = {
     1: "The page isn't allowed to know where you are: allow it in the browser's settings for this page, to share your location",
-    2: "The browser couldn't find where you are",
-    3: "The browser took too long to find where you are",
+    2: "The browser couldn't find where you are. Check that location services are on, and allowed for this browser, in your system's settings, such as Privacy & Security on a Mac",
+    3: "The browser took too long to find where you are. Check that location services are on, and allowed for this browser, in your system's settings, such as Privacy & Security on a Mac",
 };
 
 export class LocationController {
