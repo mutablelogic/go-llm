@@ -51,6 +51,9 @@ export class LocationController {
         if (!view || view.locating) {
             return;
         }
+        // The chat it's shared in, which is the one open now, as another may
+        // be opened while the browser finds where the person is
+        const session = view.session?.id;
         view.locating = true;
         const started = performance.now();
         try {
@@ -66,6 +69,7 @@ export class LocationController {
                 lon: position.coords.longitude,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 source: 'browser',
+                session,
             });
             console.debug('[location] set by the server in %d ms', Math.round(performance.now() - sent), details.location, details.timezone);
             this.shared(details);

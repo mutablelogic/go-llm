@@ -256,11 +256,12 @@ func TestToolsRun(t *testing.T) {
 }
 
 func TestToolsUnexpanded(t *testing.T) {
-	// The event and compact agents, which only the server runs, aren't in
-	// "*", or builtin:*, but are tools, which can be named on their own
+	// The event, compact, webhook and position agents, which only the
+	// server runs, aren't in "*", or builtin:*, but are tools, which can be
+	// named on their own
 	tk, err := toolkit.New(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, tk.Add(toolkit.NewNamespace("builtin", "", echoTool{name: "event"}, echoTool{name: "compact"}, echoTool{name: "webhook"}, echoTool{name: "translate"})))
+	require.NoError(t, tk.Add(toolkit.NewNamespace("builtin", "", echoTool{name: "event"}, echoTool{name: "compact"}, echoTool{name: "webhook"}, echoTool{name: "position"}, echoTool{name: "translate"})))
 	require.NoError(t, tk.Add(toolkit.NewNamespace("other", "", echoTool{name: "event"})))
 	names := func(patterns ...string) []string {
 		t.Helper()

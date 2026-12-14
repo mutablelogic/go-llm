@@ -21,6 +21,7 @@ export interface Position {
 export interface PositionRequest extends Position {
     timezone?: string;  // By its IANA name, such as Europe/Berlin
     source?: string;    // Where it came from, such as browser
+    session?: string;   // The chat it was shared in, which is told when it's another place
 }
 
 // Details are the details which are known, or declined

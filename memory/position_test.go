@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 	"time"
+	"uuid"
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
@@ -305,4 +306,54 @@ func Test_SetDetailUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, noon, details.Name.Modified)
 	assert.Equal(t, m.Details(), details)
+}
+
+func Test_Moved(t *testing.T) {
+	session := uuid.MustParse("3b241101-e2bb-4255-8caf-4136c566a962")
+	shared := func(req schema.PositionRequest) schema.PositionRequest {
+		req.Session = session
+		return req
+	}
+
+	t.Run("Places", func(t *testing.T) {
+		// A position shared in a session, in another place, is told, with
+		// the place before, and the time zone, and the same place isn't
+		var moves []schema.Move
+		l := &lookup{place: "Mitte, Berlin, Germany", zone: "Europe/Berlin"}
+		m := newPositionMemory(t, l, noon, memory.WithMoved(func(_ context.Context, move schema.Move, _ schema.Details) {
+			moves = append(moves, move)
+		}))
+		_, err := m.SetPosition(t.Context(), shared(berlin))
+		require.NoError(t, err)
+		_, err = m.SetPosition(t.Context(), shared(berlin))
+		require.NoError(t, err)
+		l.place, l.zone = "Alfama, Lisbon, Portugal", "Europe/Lisbon"
+		_, err = m.SetPosition(t.Context(), shared(at(38.71, -9.13, "telegram")))
+		require.NoError(t, err)
+		assert.Equal(t, []schema.Move{
+			{Session: session, To: "Mitte, Berlin, Germany", Timezone: "Europe/Berlin", Source: "browser"},
+			{Session: session, From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Timezone: "Europe/Lisbon", Source: "telegram"},
+		}, moves)
+	})
+
+	t.Run("Unshared", func(t *testing.T) {
+		// A position which isn't shared in a session, or whose location is
+		// declined, isn't told
+		var moves []schema.Move
+		m := newPositionMemory(t, &lookup{place: "Mitte, Berlin, Germany"}, noon, memory.WithMoved(func(_ context.Context, move schema.Move, _ schema.Details) {
+			moves = append(moves, move)
+		}))
+		_, err := m.SetPosition(t.Context(), berlin)
+		require.NoError(t, err)
+		_, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Declined: true})
+		require.NoError(t, err)
+		_, err = m.SetPosition(t.Context(), shared(at(38.71, -9.13, "browser")))
+		require.NoError(t, err)
+		assert.Empty(t, moves)
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		_, err := memory.New(t.Context(), memory.NewStore(), memory.WithMoved(nil))
+		assert.ErrorIs(t, err, llm.ErrBadParameter)
+	})
 }

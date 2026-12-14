@@ -64,6 +64,7 @@ type Memory struct {
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
 	lookup      Lookup
+	moved       MovedFunc
 	details     schema.Details
 	now         func() time.Time
 	toolsOnce   sync.Once  // Makes the tools once, so they're the same values
@@ -108,7 +109,7 @@ func New(ctx context.Context, store Store, opts ...Opt) (_ *Memory, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, lookup: o.lookup, details: details, now: time.Now}, nil
+	return &Memory{store: store, broadcaster: o.broadcaster, tracer: o.tracer, lookup: o.lookup, moved: o.moved, details: details, now: time.Now}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -1,8 +1,11 @@
 package memory
 
 import (
+	"context"
+
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
+	schema "github.com/mutablelogic/go-llm/memory/schema"
 	broadcaster "github.com/mutablelogic/go-server/broadcaster"
 	trace "go.opentelemetry.io/otel/trace"
 )
@@ -17,7 +20,13 @@ type opt struct {
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
 	lookup      Lookup
+	moved       MovedFunc
 }
+
+// MovedFunc is told when a position, shared in a session, is in another
+// place from the one which was known, with the details, as they are then,
+// such as to run a task there
+type MovedFunc func(context.Context, schema.Move, schema.Details)
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -69,6 +78,19 @@ func WithLookup(lookup Lookup) Opt {
 			return llm.ErrBadParameter.With("missing lookup")
 		}
 		o.lookup = lookup
+		return nil
+	}
+}
+
+// WithMoved sets what's told when a position which is set, and shared in a
+// session, is in another place from the location which was known. It's
+// told after the location is set, and shouldn't keep the request waiting.
+func WithMoved(fn MovedFunc) Opt {
+	return func(o *opt) error {
+		if fn == nil {
+			return llm.ErrBadParameter.With("missing moved")
+		}
+		o.moved = fn
 		return nil
 	}
 }

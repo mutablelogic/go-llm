@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
@@ -41,10 +42,23 @@ type Position struct {
 // location they shared in a chat, which sets their location, named by the
 // place there, and their time zone, unless they declined to say them
 type PositionRequest struct {
-	Lat      *float64 `json:"lat" help:"Latitude, from -90 to 90" min:"-90" max:"90"`
-	Lon      *float64 `json:"lon" help:"Longitude, from -180 to 180" min:"-180" max:"180"`
-	Timezone string   `json:"timezone,omitempty" help:"The person's time zone, by its IANA name, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be"`
-	Source   string   `json:"source,omitempty" help:"Where the position came from, such as browser, or telegram"`
+	Lat      *float64  `json:"lat" help:"Latitude, from -90 to 90" min:"-90" max:"90"`
+	Lon      *float64  `json:"lon" help:"Longitude, from -180 to 180" min:"-180" max:"180"`
+	Timezone string    `json:"timezone,omitempty" help:"The person's time zone, by its IANA name, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be"`
+	Source   string    `json:"source,omitempty" help:"Where the position came from, such as browser, or telegram"`
+	Session  uuid.UUID `json:"session,omitzero" help:"Identifier of the session it was shared in, which is told when the person is in another place" optional:""`
+}
+
+// Move is the person's position, shared in a session, being in another
+// place from the one which was known: the session, the place before, which
+// is empty when none was known, or it was declined, the place now, the time
+// zone there, when it's known, and where the position came from
+type Move struct {
+	Session  uuid.UUID `json:"-"`
+	From     string    `json:"from,omitempty"`
+	To       string    `json:"to"`
+	Timezone string    `json:"timezone,omitempty"`
+	Source   string    `json:"source,omitempty"`
 }
 
 // Details are the details which the memory keeps, each of which is nil when
