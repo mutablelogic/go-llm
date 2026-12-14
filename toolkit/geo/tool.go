@@ -36,7 +36,7 @@ var _ llm.Tool = (*reverse)(nil)
 type SearchRequest struct {
 	Query        string   `json:"query" help:"What's searched for: a place's name, an address, or a kind of place, such as cafe, or pharmacy, with near"`
 	Near         *Point   `json:"near,omitempty" help:"Coordinates the places are near, such as the person's, when they ask what's near them"`
-	Radius       float64  `json:"radius,omitempty" help:"Distance from near, in kilometres, up to 50, which is 2 when it isn't given" min:"0" max:"50"`
+	Radius       float64  `json:"radius,omitempty" help:"Distance from near, in kilometres, up to 50, which is 2 when it isn't given. The person's coordinates are only known to about a kilometre." min:"0" max:"50"`
 	CountryCodes []string `json:"countrycodes,omitempty" help:"Countries the places are in, by their ISO 3166-1 alpha-2 codes, such as de"`
 	Limit        uint     `json:"limit,omitempty" help:"Most places, up to 10, which is 5 when it isn't given" max:"10"`
 	Language     string   `json:"language,omitempty" help:"Language of the names, such as en, or de,en, which is the place's own when it isn't given"`
@@ -77,15 +77,9 @@ const (
 	maxRadius     = 50.0 // Most kilometres from near
 	defaultLimit  = 5    // Places, when it isn't given
 	maxLimit      = 10   // Most places
-	maxRequested  = 40   // Most places asked for, of Nominatim, when near
-
-	// nearPrecision is the places of decimals near is rounded to, about a
-	// kilometre, so what's sent isn't exactly where someone is. Distances are
-	// from near itself.
-	nearPrecision = 2
+	maxRequested  = 40   // Places asked for, of Nominatim, when near, whatever the limit
 
 	earthRadius = 6371.0 // Kilometres
-	kmPerDegree = math.Pi * earthRadius / 180
 )
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -123,16 +117,17 @@ func (s *search) Run(ctx context.Context, input json.RawMessage) (any, error) {
 		return nil, llm.ErrBadParameter.With("radius needs near")
 	}
 
-	// The places of the query, or those near, which are more than are
-	// returned, as some, in the corners of the area, are further than the
-	// radius
+	// The places of the query, or those near, of which as many as can be
+	// are asked for, whatever the limit, as Nominatim ranks them by how well
+	// known they are, not how near, so every limit has the same ones, and
+	// some, in the corners of the area, are further than the radius
 	request := httpclient.SearchRequest{Query: req.Query, CountryCodes: req.CountryCodes, Limit: limit, Language: req.Language, ExtraTags: req.Details}
 	if req.Near != nil {
 		if err := validPoint(*req.Near); err != nil {
 			return nil, err
 		}
 		request.ViewBox, request.Bounded = around(*req.Near, radius), true
-		request.Limit = min(limit*4, maxRequested)
+		request.Limit = maxRequested
 		toolkit.Logf(ctx, "Searching OpenStreetMap for places nearby")
 	} else {
 		toolkit.Logf(ctx, "Searching OpenStreetMap for places")
@@ -216,20 +211,26 @@ func placeOf(place httpclient.Place, parts bool) Place {
 	return result
 }
 
-// around returns the area within the radius, in kilometres, of the point,
-// which is rounded first, and the area made larger by as much as it's moved
+// around returns the area within the radius, in kilometres, of the point:
+// its latitudes, and the longitudes of the circle's widest part, which is
+// nearer the pole than the point, or every longitude, when it reaches a pole.
+// The point isn't rounded, as the person's position is, when it's kept, and
+// a place's isn't private.
 func around(point Point, radius float64) *httpclient.Box {
-	scale := math.Pow(10, nearPrecision)
-	lat, lon := math.Round(point.Lat*scale)/scale, math.Round(point.Lon*scale)/scale
-	radius += kmPerDegree / scale
-	dlat := radius / kmPerDegree
-	dlon := radius / (kmPerDegree * math.Max(math.Cos(lat*math.Pi/180), 0.01))
-	return &httpclient.Box{
-		MinLat: math.Max(lat-dlat, -90),
-		MaxLat: math.Min(lat+dlat, 90),
-		MinLon: math.Max(lon-dlon, -180),
-		MaxLon: math.Min(lon+dlon, 180),
+	angle := radius / earthRadius
+	dlat := angle * 180 / math.Pi
+	box := &httpclient.Box{
+		MinLat: math.Max(point.Lat-dlat, -90),
+		MaxLat: math.Min(point.Lat+dlat, 90),
+		MinLon: -180,
+		MaxLon: 180,
 	}
+	if box.MinLat > -90 && box.MaxLat < 90 {
+		dlon := math.Asin(math.Min(math.Sin(angle)/math.Cos(point.Lat*math.Pi/180), 1)) * 180 / math.Pi
+		box.MinLon = math.Max(point.Lon-dlon, -180)
+		box.MaxLon = math.Min(point.Lon+dlon, 180)
+	}
+	return box
 }
 
 // distance returns the distance between the points, in kilometres, to the

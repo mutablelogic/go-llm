@@ -20,7 +20,7 @@ Tools are what models call, in namespaces, such as `weatherapi:current`. A conve
 | *a connector's* | The tools of a remote MCP server | A connector |
 
 - **Web search costs money:** Ollama's is free up to a monthly quota, and DeepSeek's is charged per call.
-- **The public Nominatim server,** `https://nominatim.openstreetmap.org`, has a [usage policy](https://operations.osmfoundation.org/policies/nominatim/) to follow: moderate use, which the person asks for. The tools make at most one request a second, keep results for a day, and round the coordinates of a nearby search to about a kilometre.
+- **The public Nominatim server,** `https://nominatim.openstreetmap.org`, has a [usage policy](https://operations.osmfoundation.org/policies/nominatim/) to follow: moderate use, which the person asks for. The tools make at most one request a second, and keep results for a day.
 - **Browsing them:** the Tools page lists the namespaces and their tools, or `llm tools`, and `llm call` calls one.
 
 ### The `llm` tools
