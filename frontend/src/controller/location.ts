@@ -15,11 +15,11 @@ import type { NotificationController } from '@mutablelogic/go-server/notificatio
 // options are how the browser finds where the person is: roughly, which is
 // quicker on a phone, and saves its battery, and precisely, at the same time,
 // as some browsers only find it one way, such as Chrome on a Mac, precisely,
-// from a position found in the last few minutes, when there is one. The
-// server rounds it to about a kilometre.
+// from a position found in the last half an hour, when there is one, which
+// is quick. The server rounds it to about a kilometre.
 const options: Record<string, PositionOptions> = {
-    rough: { enableHighAccuracy: false, timeout: 30_000, maximumAge: 5 * 60_000 },
-    precise: { enableHighAccuracy: true, timeout: 45_000, maximumAge: 5 * 60_000 },
+    rough: { enableHighAccuracy: false, timeout: 30_000, maximumAge: 30 * 60_000 },
+    precise: { enableHighAccuracy: true, timeout: 45_000, maximumAge: 30 * 60_000 },
 };
 
 // errors are what's said when the browser can't find where the person is, by
@@ -60,13 +60,14 @@ export class LocationController {
             console.debug('[location] found in %d ms, to %d m, near %s, %s',
                 Math.round(performance.now() - started), Math.round(position.coords.accuracy),
                 position.coords.latitude.toFixed(2), position.coords.longitude.toFixed(2));
+            const sent = performance.now();
             const details = await setPosition({
                 lat: position.coords.latitude,
                 lon: position.coords.longitude,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 source: 'browser',
             });
-            console.debug('[location] set', details.location, details.timezone);
+            console.debug('[location] set by the server in %d ms', Math.round(performance.now() - sent), details.location, details.timezone);
             this.shared(details);
         } catch (error) {
             const code = (error as GeolocationPositionError | undefined)?.code;
