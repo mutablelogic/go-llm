@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,8 +255,19 @@ func Test_Private(t *testing.T) {
 	call()
 	assert.Equal(t, count+1, s.count, "a redirect isn't followed")
 	assert.ErrorContains(t, errs[1], "https://other.example.com/reverse")
+	s.location = "https://other.example/%zz?lat=52.987654"
+	call()
+	assert.ErrorContains(t, errs[2], "the server redirects")
 	s.status, s.location = http.StatusForbidden, ""
 	call()
+
+	// A place which is found, whose address, and coordinates, aren't logged
+	s.status, s.body = http.StatusOK, `{"lat":"52.987654","lon":"13.123456","display_name":"1, Secret Street"}`
+	place, err := c.Reverse(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "1, Secret Street", place.DisplayName)
+	assert.NotContains(t, out.String(), "Secret Street")
+	req.Zoom++
 	s.Close()
 	call()
 
@@ -321,4 +333,48 @@ func Test_Place(t *testing.T) {
 		assert.Zero(t, f)
 	}
 	assert.Error(t, f.UnmarshalJSON([]byte(`"x"`)))
+}
+
+func Test_Shared(t *testing.T) {
+	// Requests which are the same, at the same time, share one, which a
+	// request whose context is done doesn't wait for, nor cancel
+	release := make(chan struct{})
+	var count atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(berlin))
+	}))
+	defer s.Close()
+	c, err := httpclient.New(s.URL, client.OptRateLimit(0))
+	require.NoError(t, err)
+
+	req := &httpclient.ReverseRequest{Lat: 52.52, Lon: 13.4}
+	cancelled, cancel := context.WithCancel(t.Context())
+	errs := make(chan error, 4)
+	go func() {
+		_, err := c.Reverse(cancelled, req)
+		errs <- err
+	}()
+	require.Eventually(t, func() bool { return count.Load() == 1 }, time.Second, time.Millisecond)
+	for range 3 {
+		go func() {
+			_, err := c.Reverse(t.Context(), req)
+			errs <- err
+		}()
+	}
+	cancel()
+	assert.ErrorIs(t, <-errs, context.Canceled)
+	time.Sleep(10 * time.Millisecond)
+	close(release)
+	for range 3 {
+		assert.NoError(t, <-errs)
+	}
+	assert.Equal(t, int32(1), count.Load())
+
+	// And it was kept
+	_, err = c.Reverse(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), count.Load())
 }

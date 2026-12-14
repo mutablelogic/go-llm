@@ -32,6 +32,7 @@ import (
 	client "github.com/mutablelogic/go-client"
 	llm "github.com/mutablelogic/go-llm"
 	types "github.com/mutablelogic/go-server/pkg/types"
+	singleflight "golang.org/x/sync/singleflight"
 )
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -41,7 +42,8 @@ import (
 // limit, and the results it keeps, are its own
 type Client struct {
 	*client.Client
-	cache *cache
+	cache    *cache
+	requests singleflight.Group // Requests which are being made, by their key
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -147,20 +149,38 @@ func (c *Client) Lookup(ctx context.Context, req *LookupRequest) ([]Place, error
 // PRIVATE METHODS
 
 // get decodes the response of the path, with the query, which is the one which
-// was kept, when there is one
+// was kept, when there is one. Requests which are the same, at the same time,
+// share one, which isn't cancelled when the first which made it is, so its
+// response is kept for the others, and each returns when its context is done.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
 	key := path + "?" + query.Encode()
 	data, exists := c.cache.get(key)
 	if !exists {
-		if err := c.DoWithContext(withQuery(ctx, query), nil, &data, client.OptPath(path), client.OptReqHeader("Accept", types.ContentTypeJSON), client.OptResponse(responseErr)); err != nil {
-			return err
+		result := c.requests.DoChan(key, func() (any, error) {
+			if data, exists := c.cache.get(key); exists {
+				return []byte(data), nil
+			}
+			var body bytes.Buffer
+			if err := c.DoWithContext(withQuery(context.WithoutCancel(ctx), query), nil, &body, client.OptPath(path), client.OptReqHeader("Accept", types.ContentTypeJSON), client.OptResponse(responseErr)); err != nil {
+				return nil, err
+			} else if !json.Valid(body.Bytes()) {
+				return nil, llm.ErrServiceUnavailable.With("the response isn't Nominatim's, as it isn't JSON")
+			}
+			c.cache.set(key, body.Bytes())
+			return body.Bytes(), nil
+		})
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case result := <-result:
+			if result.Err != nil {
+				return result.Err
+			}
+			data = result.Val.([]byte)
 		}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return llm.ErrServiceUnavailable.Withf("the response isn't Nominatim's: %v", err)
-	}
-	if !exists {
-		c.cache.set(key, data)
 	}
 	return nil
 }
