@@ -116,7 +116,7 @@ func TestSearch(t *testing.T) {
 		require.Len(t, *queries, 1)
 		query := (*queries)[0]
 		assert.Equal(t, "1", query.Get("bounded"))
-		assert.Equal(t, "8", query.Get("limit"))
+		assert.Equal(t, "40", query.Get("limit"))
 		box := viewbox(t, query.Get("viewbox"))
 		assert.Less(t, box[0], pointLon)
 		assert.Greater(t, box[2], pointLon)
@@ -129,20 +129,23 @@ func TestSearch(t *testing.T) {
 		assert.Equal(t, []string{"North", "East", "South"}, names(result))
 	})
 
-	t.Run("Rounded", func(t *testing.T) {
-		// What's sent is near, rounded to two places of decimals, so it isn't
-		// exactly where someone is
+	t.Run("Area", func(t *testing.T) {
+		// The area is the radius around near, as it is, and every limit asks
+		// for the same places, so a smaller one has the nearest of a larger
+		// one's, and they're asked for once
 		tools, queries := newTools(t)
-		_, err := run(t, tools["search"], `{"query":"cafe","near":{"lat":52.523456,"lon":13.401234},"radius":1}`)
+		small, err := run(t, tools["search"], `{"query":"cafe","near":{"lat":52.523456,"lon":13.401234},"radius":1,"limit":1}`)
 		require.NoError(t, err)
 		box := viewbox(t, (*queries)[0].Get("viewbox"))
-		assert.InDelta(t, 13.40, (box[0]+box[2])/2, 1e-9)
-		assert.InDelta(t, 52.52, (box[1]+box[3])/2, 1e-9)
-		for _, value := range box {
-			assert.NotContains(t, strconv.FormatFloat(value, 'f', -1, 64), "3456")
-		}
+		assert.InDelta(t, 13.401234, (box[0]+box[2])/2, 1e-9)
+		assert.InDelta(t, 52.523456, (box[1]+box[3])/2, 1e-9)
+		assert.InDelta(t, 2/111.19, box[3]-box[1], 1e-4, "a kilometre each way")
+		large, err := run(t, tools["search"], `{"query":"cafe","near":{"lat":52.523456,"lon":13.401234},"radius":1,"limit":10}`)
+		require.NoError(t, err)
+		require.NotEmpty(t, small.Places)
+		assert.Equal(t, small.Places[0], large.Places[0])
+		assert.Len(t, *queries, 1)
 	})
-
 	t.Run("Invalid", func(t *testing.T) {
 		tools, queries := newTools(t)
 		for _, input := range []string{
