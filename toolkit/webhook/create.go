@@ -28,7 +28,7 @@ var _ llm.Tool = (*create)(nil)
 // is called in, as a model doesn't know it
 type createInput struct {
 	Description string `json:"description" help:"What the webhook is for: which service calls it, and when, and what to do with its calls, which the agent which handles them is told, such as GitHub: issues opened on go-llm. Say the title, and who opened it"`
-	Type        string `json:"type,omitempty" enum:"generic,github,pidgeon" help:"The service which calls it, which says how its calls are verified, and what they are: github or pidgeon, or generic, for any other, which it is without one" optional:""`
+	Type        string `json:"type,omitempty" enum:"generic,github,standard" help:"The service which calls it, which says how its calls are verified, and what they are: github, standard, for services which send Standard Webhooks, as Svix does, such as AgentMail, or generic, for any other, which it is without one" optional:""`
 	Secret      string `json:"secret,omitempty" help:"The secret which the service signs its calls with, which is optional. The service needs the same one, so give it when you register the URL. When the service gives its own once the URL is registered, set it then, with webhook:update. Without one, the webhook works, but its calls' signatures aren't checked." optional:""`
 }
 

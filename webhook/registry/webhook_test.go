@@ -53,7 +53,7 @@ func Test_Registry_Webhooks(t *testing.T) {
 	assert.Equal(t, a.ID, stored.ID)
 	assert.Equal(t, "s3cret", stored.Secret, "the store keeps the secret, which calls are verified with")
 
-	b, err := r.CreateWebhook(ctx, schema.WebhookMeta{Session: session, Description: "Pidgeon", Type: "pidgeon"})
+	b, err := r.CreateWebhook(ctx, schema.WebhookMeta{Session: session, Description: "AgentMail", Type: "standard"})
 	require.NoError(t, err)
 	assert.False(t, b.HasSecret)
 	assert.NotEqual(t, a.Token, b.Token)
@@ -88,9 +88,9 @@ func Test_Registry_Webhooks(t *testing.T) {
 	// registered there
 	b2, err := r.UpdateWebhook(ctx, b.ID, schema.WebhookRequest{Secret: types.Ptr("whsec_1")})
 	require.NoError(t, err)
-	b2, err = r.UpdateWebhook(ctx, b.ID, schema.WebhookRequest{Description: types.Ptr("  Pidgeon inbox ")})
+	b2, err = r.UpdateWebhook(ctx, b.ID, schema.WebhookRequest{Description: types.Ptr("  AgentMail inbox ")})
 	require.NoError(t, err)
-	assert.Equal(t, "Pidgeon inbox", b2.Description)
+	assert.Equal(t, "AgentMail inbox", b2.Description)
 	_, err = r.UpdateWebhook(ctx, b.ID, schema.WebhookRequest{Description: types.Ptr(" ")})
 	assert.ErrorIs(t, err, llm.ErrBadParameter)
 	assert.True(t, b2.HasSecret)

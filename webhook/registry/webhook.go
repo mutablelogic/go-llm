@@ -111,7 +111,7 @@ func (r *Registry) ListWebhooks(ctx context.Context, req schema.WebhookListReque
 }
 
 // UpdateWebhook changes what the request sets, such as the secret, which a
-// service gives once it's registered there, such as Pidgeon, and returns
+// service gives once it's registered there, such as AgentMail, and returns
 // the webhook, without its secret, or ErrNotFound when there's none, or
 // ErrBadParameter when its description is empty
 func (r *Registry) UpdateWebhook(ctx context.Context, id uint64, req schema.WebhookRequest) (_ schema.Webhook, err error) {
