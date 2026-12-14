@@ -47,7 +47,10 @@ func Test_FilerNamespace(t *testing.T) {
 	select {
 	case <-changes:
 	case err := <-done:
+		// A backend which can't watch, such as on macOS without cgo, says
+		// so, but one which can mustn't
 		require.ErrorIs(t, err, llm.ErrNotImplemented)
+		require.False(t, canWatch, "the backend should watch here")
 		t.Skip("the backend doesn't watch here:", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the watch didn't start")

@@ -39,12 +39,6 @@ type Workspace struct {
 	folders sync.Map
 }
 
-// readyWatcher is a backend which says when it's watching, as go-filer's
-// backends do
-type readyWatcher interface {
-	WatchObjectsReady(ctx context.Context, ch chan<- filerschema.Event, ready func()) error
-}
-
 // object is a file of the backend, which is read as it's read
 type object struct {
 	uri, name, mimeType string
@@ -176,9 +170,9 @@ func (w *Workspace) Root() string { return uriPrefix + "/" }
 // or deleted, and, without a URI, that they changed, but not which, as the
 // backend says a folder's changes may have been missed, to the channel,
 // until the context is cancelled, when it returns nil. It sends a change
-// without a URI first, once it's watching. Returns ErrNotImplemented when
-// the backend doesn't watch its objects, or doesn't say when it's watching,
-// so a change made once it's said to be isn't missed.
+// without a URI first, once it's watching, which is the backend's first
+// event, a rescan of the root, so a change after it isn't missed. Returns
+// ErrNotImplemented when the backend doesn't watch its objects.
 func (w *Workspace) WatchResources(ctx context.Context, ch chan<- schema.Change) error {
 	if ch == nil {
 		return llm.ErrBadParameter.With("missing channel")
@@ -189,16 +183,10 @@ func (w *Workspace) WatchResources(ctx context.Context, ch chan<- schema.Change)
 		case <-ctx.Done():
 		}
 	}
-	listAgain := schema.Change{Action: eventschema.ChangeUpdate}
-
 	// The backend's events, which are sent as changes, as they're watched
 	events := make(chan filerschema.Event, 16)
 	done := make(chan error, 1)
-	watcher, ok := w.filer.(readyWatcher)
-	if !ok {
-		return llm.ErrNotImplemented.With("the backend doesn't say when it's watching")
-	}
-	go func() { done <- watcher.WatchObjectsReady(ctx, events, func() { send(listAgain) }) }()
+	go func() { done <- w.filer.WatchObjects(ctx, events) }()
 	for {
 		select {
 		case event := <-events:
