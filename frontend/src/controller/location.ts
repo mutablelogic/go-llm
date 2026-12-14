@@ -12,13 +12,14 @@ import { setPosition } from '../api/memory';
 import type { Details } from '../schema/memory';
 import type { NotificationController } from '@mutablelogic/go-server/notification';
 
-// options are how the browser finds where the person is: roughly, as the
-// server rounds it to about a kilometre, which saves the battery, from a
-// position found in the last few minutes, when there is one
-const options: PositionOptions = {
-    enableHighAccuracy: false,
-    timeout: 30_000,
-    maximumAge: 5 * 60_000,
+// options are how the browser finds where the person is: roughly, which is
+// quicker on a phone, and saves its battery, and precisely, at the same time,
+// as some browsers only find it one way, such as Chrome on a Mac, precisely,
+// from a position found in the last few minutes, when there is one. The
+// server rounds it to about a kilometre.
+const options: Record<string, PositionOptions> = {
+    rough: { enableHighAccuracy: false, timeout: 30_000, maximumAge: 5 * 60_000 },
+    precise: { enableHighAccuracy: true, timeout: 45_000, maximumAge: 5 * 60_000 },
 };
 
 // errors are what's said when the browser can't find where the person is, by
@@ -120,7 +121,22 @@ async function logPermission() {
     console.debug('[location] secure page: %s, permission: %s', window.isSecureContext, state);
 }
 
-// currentPosition returns where the browser finds the person is, or its error
-function currentPosition(): Promise<GeolocationPosition> {
-    return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+// currentPosition returns where the browser finds the person is, by whichever
+// of the ways finds it first, or the error of finding it precisely, when
+// neither does
+async function currentPosition(): Promise<GeolocationPosition> {
+    const find = (way: string) => new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition((position) => {
+            console.debug('[location] found %s', way);
+            resolve(position);
+        }, (error) => {
+            console.debug('[location] not found %s: %s, code %d', way, error.message, error.code);
+            reject(error);
+        }, options[way]));
+    try {
+        return await Promise.any(Object.keys(options).map(find));
+    } catch (error) {
+        const errors = (error as AggregateError).errors ?? [];
+        throw errors[errors.length - 1] ?? error;
+    }
 }
