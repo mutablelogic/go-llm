@@ -252,6 +252,13 @@ func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]s
 	slices.Sort(result)
 	result = slices.Compact(result)
 
+	// Without the tools which are named, such as memory:set_detail, whose
+	// namespaces' patterns are the namespaces' other tools
+	result, err := r.withoutTools(ctx, result, without)
+	if err != nil {
+		return nil, err
+	}
+
 	// Once they're each named once, as the toolkit rejects a tool named twice
 	if r.toolkit != nil && len(result) > 0 {
 		if _, skipped, err := r.toolkit.AvailableTools(ctx, result...); err != nil {
@@ -262,6 +269,50 @@ func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]s
 		}
 	}
 	return result, nil
+}
+
+// withoutTools returns the tools, by their names, or patterns, apart from
+// the tools which are named, by their canonical names, such as
+// memory:set_detail: a pattern of their namespace, such as memory:*, is its
+// other tools, which it has now
+func (r *Registry) withoutTools(ctx context.Context, tools, without []string) ([]string, error) {
+	var excluded []string
+	for _, name := range without {
+		if strings.Contains(name, toolschema.ToolSeparator) {
+			excluded = append(excluded, name)
+		}
+	}
+	if len(excluded) == 0 || r.toolkit == nil {
+		return tools, nil
+	}
+	result := make([]string, 0, len(tools))
+	for _, name := range tools {
+		namespace, tool, _ := strings.Cut(name, toolschema.ToolSeparator)
+		switch {
+		case slices.Contains(excluded, name):
+			continue
+		case tool != "*" || !slices.ContainsFunc(excluded, func(e string) bool { return strings.HasPrefix(e, namespace+toolschema.ToolSeparator) }):
+			result = append(result, name)
+			continue
+		}
+		found, err := r.toolkit.Tools(ctx, name)
+		if err != nil {
+			// It's skipped, as a tool which isn't available is, later
+			result = append(result, name)
+			continue
+		}
+		for _, t := range found {
+			named, ok := t.(interface{ CanonicalName() string })
+			if !ok {
+				continue
+			}
+			if canonical := named.CanonicalName(); !slices.Contains(excluded, canonical) {
+				result = append(result, canonical)
+			}
+		}
+	}
+	slices.Sort(result)
+	return slices.Compact(result), nil
 }
 
 // eventSession returns the session of the event, which is created, when

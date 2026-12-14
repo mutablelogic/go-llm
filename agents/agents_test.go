@@ -174,4 +174,5 @@ func Test_Position(t *testing.T) {
 	}
 	assert.Empty(t, meta.Tools)
 	assert.Nil(t, meta.Model)
+	assert.Contains(t, types.Value(meta.System), "don't set them")
 }

@@ -21,6 +21,7 @@ import (
 	messagingschema "github.com/mutablelogic/go-llm/messaging/schema"
 	registry "github.com/mutablelogic/go-llm/registry"
 	registryschema "github.com/mutablelogic/go-llm/registry/schema"
+	toolschema "github.com/mutablelogic/go-llm/toolkit/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -49,7 +50,8 @@ const (
 // movedEvent returns what runs the position agent, as an event of the
 // session a position was shared in, when the person is in another place, in
 // the background, so the position's request isn't kept waiting, with the
-// session's tools, apart from the heartbeats', and whose reply is delivered
+// session's tools, apart from the heartbeats', and setting details, as the
+// location and time zone are set already, and whose reply is delivered
 // to the session. A session's move isn't run while one of its moves is, as
 // where they are now is in the context of what's running. A run which fails
 // is logged, as the position is set regardless.
@@ -75,7 +77,7 @@ func movedEvent(run runEventFunc, logger *slog.Logger) memory.MovedFunc {
 			Session: move.Session,
 			Agent:   positionAgent,
 			Input:   input,
-			Without: []string{heartbeat.Name},
+			Without: []string{heartbeat.Name, memory.Name + toolschema.ToolSeparator + "set_detail"},
 			Title:   "In " + move.To,
 			Source:  positionSource,
 			Fired:   now,
