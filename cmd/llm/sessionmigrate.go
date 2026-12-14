@@ -45,9 +45,9 @@ type importer interface {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
 
-// migrateSessions moves the sessions which the defaults have, and the
-// files of the directory, to the store, which keeps a session it has
-// already. The sessions are removed from the defaults, and each file is
+// migrateSessions moves the sessions of the files of the directory, and
+// then those which the defaults have, to the store, which keeps a session it
+// has already. A file which can't be read is an error. The sessions are removed from the defaults, and each file is
 // renamed, with migratedSuffix, once it's moved.
 func migrateSessions(ctx context.Context, logger *slog.Logger, d defaults, dir string, sessions session.Store) error {
 	if logger == nil {
@@ -58,7 +58,34 @@ func migrateSessions(ctx context.Context, logger *slog.Logger, d defaults, dir s
 		return llm.ErrNotImplemented.With("sessions can't be moved to the store")
 	}
 
-	// The sessions of the defaults
+	// The sessions of the files, first, as a session which the defaults
+	// have too was moved to its file, which is newer. Each file is read, or
+	// the server doesn't start, so a session which can't be isn't missing
+	// from the store, as its resources would be cleaned.
+	files, err := file.New(dir)
+	if err != nil {
+		return err
+	}
+	ids, err := files.IDs()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		session, err := files.Get(ctx, id)
+		if err != nil {
+			return llm.ErrInternalServerError.Withf("session %q isn't moved to the database, so move %q from the folder, or fix it: %v", id, files.Path(id), err)
+		} else if err := store.Import(ctx, session); err != nil && !errors.Is(err, llm.ErrConflict) {
+			return err
+		} else if err := os.Rename(files.Path(id), files.Path(id)+migratedSuffix); err != nil {
+			return err
+		}
+	}
+	if len(ids) > 0 {
+		logger.InfoContext(ctx, "sessions moved from files to the database", "sessions", len(ids))
+	}
+
+	// The sessions of the defaults, which the store keeps, when it has
+	// them, such as from their files
 	if value := d.Get(sessionsKey); value != nil {
 		data, err := json.Marshal(value)
 		if err != nil {
@@ -77,29 +104,6 @@ func migrateSessions(ctx context.Context, logger *slog.Logger, d defaults, dir s
 			return err
 		}
 		logger.InfoContext(ctx, "sessions moved from the defaults to the database", "sessions", len(list))
-	}
-
-	// The sessions of the files
-	files, err := file.New(dir)
-	if err != nil {
-		return err
-	}
-	list, err := files.List(ctx, schema.SessionListRequest{})
-	if err != nil {
-		return err
-	}
-	for _, listed := range list.Body {
-		session, err := files.Get(ctx, listed.ID)
-		if err != nil {
-			return err
-		} else if err := store.Import(ctx, session); err != nil && !errors.Is(err, llm.ErrConflict) {
-			return err
-		} else if err := os.Rename(files.Path(session.ID), files.Path(session.ID)+migratedSuffix); err != nil {
-			return err
-		}
-	}
-	if list.Count > 0 {
-		logger.InfoContext(ctx, "sessions moved from files to the database", "sessions", list.Count)
 	}
 	return nil
 }

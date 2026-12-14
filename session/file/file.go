@@ -107,6 +107,23 @@ func (s *Store) Exists(_ context.Context, id uuid.UUID) error {
 	return err
 }
 
+// IDs returns the identifiers of the sessions, of the names of their files,
+// without reading them, so a file which can't be read as a session, which
+// List skips, is one of them
+func (s *Store) IDs() ([]uuid.UUID, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	for _, entry := range entries {
+		if id, ok := sessionID(entry.Name()); ok && !entry.IsDir() {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 // List returns the sessions, without their messages, most recently modified
 // first, from the request's offset, and at most its limit of them, and how
 // many there are. A file which can't be read as a session is skipped.

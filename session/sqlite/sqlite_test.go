@@ -10,6 +10,7 @@ import (
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
+	schema "github.com/mutablelogic/go-llm/registry/schema"
 	session "github.com/mutablelogic/go-llm/session"
 	store "github.com/mutablelogic/go-llm/session/sqlite"
 	test "github.com/mutablelogic/go-llm/session/test"
@@ -69,6 +70,14 @@ func Test_Database(t *testing.T) {
 		assert.True(t, created.Created.Equal(got.Created))
 		assert.Len(t, got.Messages, 3)
 		assert.ErrorIs(t, s.Import(ctx, created), llm.ErrConflict)
+
+		// One without its times keeps them unset
+		untimed := schema.Session{ID: uuid.New(), Serial: 1, SessionMeta: test.Meta()}
+		require.NoError(t, s.Import(ctx, untimed))
+		got, err = s.Get(ctx, untimed.ID)
+		require.NoError(t, err)
+		assert.True(t, got.Created.IsZero())
+		assert.True(t, got.Modified.IsZero())
 	})
 
 	t.Run("OwnerOnly", func(t *testing.T) {

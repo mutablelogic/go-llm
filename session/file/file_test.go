@@ -63,6 +63,17 @@ func Test_Files(t *testing.T) {
 		list, err := store.List(ctx, schema.SessionListRequest{})
 		require.NoError(t, err)
 		assert.Equal(t, uint(1), list.Count)
+
+		// IDs has every session's file, which can be read or not
+		ids, err := store.IDs()
+		require.NoError(t, err)
+		assert.Len(t, ids, 1)
+		broken := uuid.New()
+		require.NoError(t, os.WriteFile(store.Path(broken), []byte(`{`), 0o600))
+		ids, err = store.IDs()
+		require.NoError(t, err)
+		assert.Contains(t, ids, broken)
+		assert.Len(t, ids, 2)
 	})
 
 	t.Run("NoDirectory", func(t *testing.T) {

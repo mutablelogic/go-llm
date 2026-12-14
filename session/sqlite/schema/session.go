@@ -137,8 +137,8 @@ func (s SessionInsert) Insert(bind *sqlite.Bind) (string, error) {
 	}
 	bind.Set("id", s.ID.String())
 	bind.Set("serial", s.Serial)
-	bind.Set("created", s.Created.UnixNano())
-	bind.Set("modified", s.Modified.UnixNano())
+	bind.Set("created", nanos(s.Created))
+	bind.Set("modified", nanos(s.Modified))
 	bind.Set("meta", string(meta))
 	bind.Set("forgotten", s.Forgotten)
 	bind.Set("usage", string(usage))
@@ -164,7 +164,7 @@ func (u SessionUpdate) Update(bind *sqlite.Bind) error {
 	if err != nil {
 		return err
 	}
-	bind.Set("modified", u.Modified.UnixNano())
+	bind.Set("modified", nanos(u.Modified))
 	bind.Set("meta", string(meta))
 	bind.Set("forgotten", u.Forgotten)
 	bind.Set("usage", string(usage))
@@ -238,8 +238,8 @@ func scanSession(row sqlite.Row, s *schema.Session, rest ...any) error {
 		return llm.ErrInternalServerError.Withf("session %q: %v", id, err)
 	}
 	s.ID = parsed
-	s.Created = time.Unix(0, created).UTC()
-	s.Modified = time.Unix(0, modified).UTC()
+	s.Created = timeOf(created)
+	s.Modified = timeOf(modified)
 	s.SessionMeta = schema.SessionMeta{}
 	if err := json.Unmarshal([]byte(meta), &s.SessionMeta); err != nil {
 		return llm.ErrInternalServerError.Withf("session %q: %v", id, err)
@@ -249,4 +249,22 @@ func scanSession(row sqlite.Row, s *schema.Session, rest ...any) error {
 		return llm.ErrInternalServerError.Withf("session %q: %v", id, err)
 	}
 	return nil
+}
+
+// nanos returns the time as nanoseconds since 1970, as it's stored, or zero,
+// when it's the zero time, which can't be
+func nanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// timeOf returns the time of the nanoseconds since 1970, as they're stored,
+// or the zero time, of zero
+func timeOf(nanos int64) time.Time {
+	if nanos == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, nanos).UTC()
 }
