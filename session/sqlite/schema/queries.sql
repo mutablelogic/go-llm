@@ -43,23 +43,16 @@ SELECT seq, hash FROM message WHERE session = @session ORDER BY seq
 -- message.create
 INSERT INTO message (session, seq, hash, message, role, summarized) VALUES (@session, @seq, @hash, @message, @role, @summarized);
 
--- message.context
--- Where a session's context starts: its last marker whose summary was
--- written, or its first message
-SELECT coalesce(max(seq), 0) FROM message WHERE session = @session AND summarized;
-
--- message.count
--- How many of a session's messages there are, from the position, of the
--- role, when there's one
-SELECT COUNT(*) FROM message WHERE session = @session AND seq >= @from AND (@role = '' OR role = @role);
-
--- message.list
--- A session's messages, from the position, of the role, when there's one,
--- in their order
-SELECT message FROM message
-WHERE session = @session AND seq >= @from AND (@role = '' OR role = @role)
-ORDER BY seq
-
 -- message.truncate
 -- A session's messages, from the position
 DELETE FROM message WHERE session = @session AND seq >= @from;
+
+-- message.list
+-- A session's messages, of the role, when there's one, and of its context,
+-- when it's asked for, which starts at its last marker whose summary was
+-- written, or its first message, in their order, which are counted, and
+-- read, in one statement, so they're of the same messages
+SELECT message FROM message
+WHERE session = @session AND (@role = '' OR role = @role)
+  AND seq >= CASE WHEN @context THEN (SELECT coalesce(max(seq), 0) FROM message WHERE session = @session AND summarized) ELSE 0 END
+ORDER BY seq

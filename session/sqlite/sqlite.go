@@ -162,38 +162,20 @@ func (self *Store) ListMessages(ctx context.Context, id uuid.UUID, req schema.Me
 	ctx, end := self.span(ctx, "ListMessages", attribute.String("arg.id", id.String()), attribute.String("arg.req", req.String()))
 	defer func() { end(err) }()
 
-	// What's counted, and read, is of one transaction, so they're of the
-	// same messages
-	list := schema.MessageList{MessageListRequest: req}
-	if err := self.conn.Tx(ctx, func(conn sqlite.Conn) error {
-		var existing store.SessionList
-		if err := conn.Get(ctx, &existing, store.SessionID(id)); err != nil {
-			return sessionErr(err, id)
-		}
-		page := store.MessagePage{Session: id, Role: req.Role}
-		if req.Context {
-			var from store.Count
-			if err := conn.Get(ctx, &from, store.MessageContext(id)); err != nil {
-				return err
-			}
-			page.From = int(from)
-		}
-		var count store.Count
-		if err := conn.Get(ctx, &count, page); err != nil {
-			return err
-		}
-		list.Count = uint(count)
-		list.Offset = session.Offset(req.Offset, list.Count)
-		page.Offset, page.Limit = list.Offset, req.Limit
-		var body store.Messages
-		if err := conn.List(ctx, &body, page); err != nil {
-			return err
-		}
-		list.Body = body
-		return nil
-	}); err != nil {
+	// What's counted, and read, is of one statement, and one transaction,
+	// on a connection which reads, so they're of the same messages, and
+	// don't wait for what's written. A session without any is checked, so
+	// one which doesn't exist isn't empty.
+	var page store.MessageList
+	if err := self.conn.List(ctx, &page, store.MessagePage{Session: id, Role: req.Role, Context: req.Context, Offset: req.Offset, Limit: req.Limit}); err != nil {
 		return schema.MessageList{}, storeErr(err)
+	} else if page.Count == 0 {
+		if err := self.Exists(ctx, id); err != nil {
+			return schema.MessageList{}, err
+		}
 	}
+	list := schema.MessageList{MessageListRequest: req, Count: page.Count, Body: page.Body}
+	list.Offset = session.Offset(req.Offset, page.Count)
 	if list.Body == nil {
 		list.Body = []providerschema.Message{}
 	}

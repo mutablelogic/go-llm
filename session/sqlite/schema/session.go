@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -100,7 +101,7 @@ func (req SessionListRequest) Select(bind *sqlite.Bind, op sqlite.Op) (string, e
 	}
 
 	// All of them, from the offset, when there's no limit
-	bind.Set("offsetlimit", offsetLimit(uint64(req.Offset), req.Limit))
+	bind.Set("offsetlimit", offsetLimit(fmt.Sprint(req.Offset), req.Limit))
 	return bind.Query("session.list"), nil
 }
 
