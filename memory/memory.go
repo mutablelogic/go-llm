@@ -132,7 +132,7 @@ func (m *Memory) Details() schema.Details {
 func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *schema.Detail) (_ schema.Details, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "memory.SetDetail",
 		attribute.String("arg.field", string(field)),
-		attribute.String("arg.detail", types.Stringify(detail)),
+		attribute.String("arg.detail", types.Stringify(withoutPosition(detail))),
 	)
 	defer func() { endSpan(err) }()
 
@@ -164,7 +164,7 @@ func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *sche
 	if err := m.commit(ctx, details, "", fields...); err != nil {
 		return schema.Details{}, err
 	}
-	return clone(details), nil
+	return clone(m.details), nil
 }
 
 // ListMemories returns the memories which match the request's query, the
@@ -390,6 +390,17 @@ func (m *Memory) publish(action eventschema.ChangeAction, field schema.Field, de
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
+
+// withoutPosition returns the detail without its position, which is traced,
+// as it isn't rounded yet, or nil
+func withoutPosition(detail *schema.Detail) *schema.Detail {
+	if detail == nil || detail.Position == nil {
+		return detail
+	}
+	result := *detail
+	result.Position = nil
+	return &result
+}
 
 // clone returns a copy of the details, whose details are copies, so
 // changing it doesn't change them

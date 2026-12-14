@@ -99,6 +99,9 @@ func Test_Position(t *testing.T) {
 		{"lat": 91, "lon": 0},
 		{"lat": 0, "lon": 181},
 		{"lat": 0, "lon": 0, "timezone": "Nowhere"},
+		{},
+		{"lat": 52.52},
+		{"lat": nil, "lon": 13.4},
 	} {
 		assert.Equal(t, http.StatusBadRequest, server.JSON(t, http.MethodPut, "memory/position", body, nil), body)
 	}

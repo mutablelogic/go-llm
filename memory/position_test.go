@@ -23,15 +23,22 @@ type lookup struct {
 	lat, lon    float64
 	err         error
 	calls       int
+	onPlace     func() // Called when a place is named, or found
 }
 
 func (l *lookup) PositionOf(context.Context, string) (float64, float64, error) {
 	l.calls++
+	if l.onPlace != nil {
+		l.onPlace()
+	}
 	return l.lat, l.lon, l.err
 }
 
 func (l *lookup) PlaceAt(context.Context, float64, float64) (string, error) {
 	l.calls++
+	if l.onPlace != nil {
+		l.onPlace()
+	}
 	return l.place, l.err
 }
 
@@ -51,9 +58,14 @@ func newPositionMemory(t *testing.T, l memory.Lookup, now time.Time, opts ...mem
 }
 
 var (
-	berlin = schema.PositionRequest{Position: schema.Position{Lat: 52.5163, Lon: 13.3777}, Source: "browser"}
+	berlin = at(52.5163, 13.3777, "browser")
 	noon   = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 )
+
+// at returns a request for the coordinates, from the source
+func at(lat, lon float64, source string) schema.PositionRequest {
+	return schema.PositionRequest{Lat: &lat, Lon: &lon, Source: source}
+}
 
 func Test_SetPosition(t *testing.T) {
 	t.Run("Lookup", func(t *testing.T) {
@@ -130,16 +142,58 @@ func Test_SetPosition(t *testing.T) {
 	t.Run("Invalid", func(t *testing.T) {
 		l := &lookup{place: "Somewhere"}
 		m := newPositionMemory(t, l, noon)
+		zone := at(0, 0, "")
+		zone.Timezone = "Nowhere"
 		for _, req := range []schema.PositionRequest{
-			{Position: schema.Position{Lat: 91}},
-			{Position: schema.Position{Lon: -181}},
-			{Timezone: "Nowhere"},
+			at(91, 0, ""),
+			at(0, -181, ""),
+			{Lat: berlin.Lat},
+			{Lon: berlin.Lon},
+			{},
+			zone,
 		} {
 			_, err := m.SetPosition(t.Context(), req)
 			assert.ErrorIs(t, err, llm.ErrBadParameter, req)
 		}
 		assert.Zero(t, l.calls)
 		assert.Equal(t, schema.Details{}, m.Details())
+
+		// Coordinates of zero are coordinates
+		details, err := m.SetPosition(t.Context(), at(0, 0, ""))
+		require.NoError(t, err)
+		assert.Equal(t, &schema.Position{}, details.Location.Position)
+	})
+
+	t.Run("DeclinedWhileLookingUp", func(t *testing.T) {
+		// A time zone, or location, which is declined while the place is
+		// looked up, isn't sent the position after
+		for _, field := range []schema.Field{schema.FieldTimezone, schema.FieldLocation} {
+			l := &lookup{place: "Mitte, Berlin, Germany", zone: "Europe/Berlin", lat: 1, lon: 1}
+			m := newPositionMemory(t, l, noon)
+			l.onPlace = func() {
+				_, err := m.SetDetail(context.Background(), field, &schema.Detail{Declined: true})
+				require.NoError(t, err)
+			}
+			details, err := m.SetPosition(t.Context(), berlin)
+			require.NoError(t, err)
+			assert.Equal(t, 1, l.calls, field)
+			assert.True(t, details.Get(field).Declined, field)
+
+			// And a location which is said
+			if field == schema.FieldLocation {
+				continue
+			}
+			l = &lookup{zone: "Europe/Lisbon", lat: 38.72, lon: -9.14}
+			m = newPositionMemory(t, l, noon)
+			l.onPlace = func() {
+				_, err := m.SetDetail(context.Background(), field, &schema.Detail{Declined: true})
+				require.NoError(t, err)
+			}
+			details, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Lisbon"})
+			require.NoError(t, err)
+			assert.Equal(t, 1, l.calls)
+			assert.True(t, details.Timezone.Declined)
+		}
 	})
 
 	t.Run("Events", func(t *testing.T) {
@@ -235,4 +289,20 @@ func Test_SetPosition(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, m.SystemPrompt(), "coordinates")
 	})
+}
+
+func Test_SetDetailUnchanged(t *testing.T) {
+	// A detail which is set again, as it is, keeps when it was set, as it's
+	// stored, which is what's returned
+	now := noon
+	m, err := memory.New(t.Context(), memory.NewStore())
+	require.NoError(t, err)
+	memory.SetClock(m, func() time.Time { return now })
+	_, err = m.SetDetail(t.Context(), schema.FieldName, &schema.Detail{Value: "David"})
+	require.NoError(t, err)
+	now = noon.Add(time.Hour)
+	details, err := m.SetDetail(t.Context(), schema.FieldName, &schema.Detail{Value: " David "})
+	require.NoError(t, err)
+	assert.Equal(t, noon, details.Name.Modified)
+	assert.Equal(t, m.Details(), details)
 }

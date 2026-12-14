@@ -41,9 +41,10 @@ type Position struct {
 // location they shared in a chat, which sets their location, named by the
 // place there, and their time zone, unless they declined to say them
 type PositionRequest struct {
-	Position
-	Timezone string `json:"timezone,omitempty" help:"The person's time zone, by its IANA name, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be"`
-	Source   string `json:"source,omitempty" help:"Where the position came from, such as browser, or telegram"`
+	Lat      *float64 `json:"lat" help:"Latitude, from -90 to 90" min:"-90" max:"90"`
+	Lon      *float64 `json:"lon" help:"Longitude, from -180 to 180" min:"-180" max:"180"`
+	Timezone string   `json:"timezone,omitempty" help:"The person's time zone, by its IANA name, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be"`
+	Source   string   `json:"source,omitempty" help:"Where the position came from, such as browser, or telegram"`
 }
 
 // Details are the details which the memory keeps, each of which is nil when
@@ -160,6 +161,18 @@ func (d *Detail) Equal(other *Detail) bool {
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS - POSITION
+
+// Position returns the request's position, rounded to about a kilometre, or
+// ErrBadParameter when its latitude, or longitude, is missing, or it isn't on
+// Earth
+func (r PositionRequest) Position() (Position, error) {
+	if r.Lat == nil {
+		return Position{}, llm.ErrBadParameter.With("missing latitude")
+	} else if r.Lon == nil {
+		return Position{}, llm.ErrBadParameter.With("missing longitude")
+	}
+	return Position{Lat: *r.Lat, Lon: *r.Lon}.Validate()
+}
 
 // Validate returns the position, rounded to about a kilometre, or
 // ErrBadParameter when it isn't on Earth

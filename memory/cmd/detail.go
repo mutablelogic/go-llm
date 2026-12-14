@@ -11,6 +11,7 @@ import (
 	schema "github.com/mutablelogic/go-llm/memory/schema"
 	server "github.com/mutablelogic/go-server"
 	tui "github.com/mutablelogic/go-server/pkg/tui"
+	types "github.com/mutablelogic/go-server/pkg/types"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -72,7 +73,7 @@ func (cmd *DetailSetCmd) Run(ctx server.Cmd) error {
 
 // Run sets the position, and prints the details
 func (cmd *PositionCmd) Run(ctx server.Cmd) error {
-	req := schema.PositionRequest{Position: schema.Position{Lat: cmd.Lat, Lon: cmd.Lon}, Timezone: cmd.Timezone}
+	req := schema.PositionRequest{Lat: types.Ptr(cmd.Lat), Lon: types.Ptr(cmd.Lon), Timezone: cmd.Timezone}
 	return withDetails(ctx, "memory.PositionCmd", func(ctx context.Context, client *httpclient.Client) (*schema.Details, error) {
 		return client.SetPosition(ctx, req)
 	})

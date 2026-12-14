@@ -10,6 +10,7 @@ import (
 	schema "github.com/mutablelogic/go-llm/memory/schema"
 	test "github.com/mutablelogic/go-llm/registry/test"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -45,12 +46,12 @@ func Test_Client(t *testing.T) {
 	assert.Error(t, err)
 
 	// A position, whose location is declined, sets only the time zone
-	details, err = c.SetPosition(ctx, schema.PositionRequest{Position: schema.Position{Lat: 52.5163, Lon: 13.3777}, Timezone: "Europe/Berlin", Source: "browser"})
+	details, err = c.SetPosition(ctx, schema.PositionRequest{Lat: types.Ptr(52.5163), Lon: types.Ptr(13.3777), Timezone: "Europe/Berlin", Source: "browser"})
 	require.NoError(t, err)
 	assert.True(t, details.Location.Declined)
 	require.NotNil(t, details.Timezone)
 	assert.Equal(t, "Europe/Berlin", details.Timezone.Value)
 	assert.Equal(t, "browser", details.Timezone.Source)
-	_, err = c.SetPosition(ctx, schema.PositionRequest{Position: schema.Position{Lat: 91}})
+	_, err = c.SetPosition(ctx, schema.PositionRequest{Lat: types.Ptr(91.0), Lon: types.Ptr(0.0)})
 	assert.Error(t, err)
 }

@@ -48,7 +48,7 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 	)
 	defer func() { endSpan(err) }()
 
-	position, err := req.Position.Validate()
+	position, err := req.Position()
 	if err != nil {
 		return schema.Details{}, err
 	}
@@ -64,13 +64,15 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 	// when the location is
 	current := m.Details()
 	locationDeclined := declined(current, schema.FieldLocation)
-	zoneDeclined := declined(current, schema.FieldTimezone)
 	place := position.String()
 	if !locationDeclined && m.lookup != nil {
 		if name, err := m.lookup.PlaceAt(ctx, position.Lat, position.Lon); err == nil && strings.TrimSpace(name) != "" {
 			place = strings.TrimSpace(name)
 		}
-		if zone == "" && !zoneDeclined {
+
+		// Either may have been declined while the place was looked up
+		current = m.Details()
+		if zone == "" && !declined(current, schema.FieldLocation) && !declined(current, schema.FieldTimezone) {
 			if name, err := m.lookup.TimezoneAt(ctx, position.Lat, position.Lon); err == nil {
 				if _, err := (schema.Detail{Value: name}).Validate(schema.FieldTimezone); err == nil {
 					zone = strings.TrimSpace(name)
@@ -130,7 +132,11 @@ func (m *Memory) locate(ctx context.Context, location schema.Detail) (schema.Det
 		return location, ""
 	}
 	location.Position = &position
-	if current.Get(schema.FieldTimezone) != nil {
+
+	// The time zone, when it isn't known, nor the location declined, as
+	// they may have become while its place was looked up
+	current = m.Details()
+	if current.Get(schema.FieldTimezone) != nil || declined(current, schema.FieldLocation) {
 		return location, ""
 	}
 	zone, err := m.lookup.TimezoneAt(ctx, position.Lat, position.Lon)
