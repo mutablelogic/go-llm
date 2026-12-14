@@ -98,7 +98,7 @@ func (*search) Name() string {
 }
 
 func (*search) Description() string {
-	return "Find places by name or address, such as a city, a street, or a museum, or places of a kind near coordinates, such as cafes near the person, ordered by distance. Near coordinates, they're the nearest found, not certainly every place. Returns their addresses, coordinates and distances, and with details, their opening hours, websites and access."
+	return "Find places by name or address, such as a city, a street, or a museum, or places of a kind near coordinates, such as cafes near the person, ordered by distance. Returns their addresses, coordinates and distances, and with details, their opening hours, websites and access."
 }
 
 // InputSchema returns the JSON schema for the tool input
