@@ -26,7 +26,12 @@ type opt struct {
 	open        OpenFunc
 	links       LinkFunc
 	position    PositionFunc
+	place       PlaceFunc
 }
+
+// PlaceFunc returns the name of the area at the coordinates, such as the
+// district, and city, which a place a message is sent with is in
+type PlaceFunc func(ctx context.Context, lat, lon float64) (string, error)
 
 // PositionFunc sets where the person is, from the position they shared, in
 // the channel's chat, for the channel's session, such as by setting their
@@ -152,6 +157,18 @@ func WithPosition(fn PositionFunc) Opt {
 			return llm.ErrBadParameter.With("missing position")
 		}
 		o.position = fn
+		return nil
+	}
+}
+
+// WithPlaces sets the function which names the area the places a message is
+// sent with are in, as their addresses. Without it, places have none.
+func WithPlaces(fn PlaceFunc) Opt {
+	return func(o *opt) error {
+		if fn == nil {
+			return llm.ErrBadParameter.With("missing places")
+		}
+		o.place = fn
 		return nil
 	}
 }

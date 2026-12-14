@@ -70,6 +70,15 @@ type Typer interface {
 	Typing(ctx context.Context, address string) error
 }
 
+// PlaceSender is a provider which can send places, which chats show on a
+// map, such as Telegram's venues
+type PlaceSender interface {
+	// SendPlace sends the place, with its name, and address, when it has
+	// one, to the chat with the address, and returns the messages it was
+	// sent as
+	SendPlace(ctx context.Context, address string, place Place) ([]Sent, error)
+}
+
 // FileSender is a provider which can send files, such as images, and
 // speech
 type FileSender interface {

@@ -34,6 +34,7 @@ type bot struct {
 	mu      sync.Mutex
 	updates []update
 	sent    []sendMessageRequest
+	venues  []sendVenueRequest
 	uploads []uploaded
 	paths   []string
 	ids     int64
@@ -120,6 +121,15 @@ func (b *bot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		b.mu.Lock()
 		b.sent = append(b.sent, req)
+		b.ids++
+		id := b.ids
+		b.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(response[message]{OK: true, Result: message{ID: id}})
+	case "sendVenue":
+		var req sendVenueRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		b.mu.Lock()
+		b.venues = append(b.venues, req)
 		b.ids++
 		id := b.ids
 		b.mu.Unlock()
@@ -789,4 +799,20 @@ func Test_Telegram_Positions(t *testing.T) {
 	assert.Equal(t, &messaging.Position{Lat: 38.7114, Lon: -9.13}, got[0].Position)
 	assert.Empty(t, got[0].Text)
 	assert.Equal(t, &messaging.Position{Lat: 41.15, Lon: -8.61}, got[1].Position)
+}
+
+func Test_Telegram_SendPlace(t *testing.T) {
+	// A place is a venue, with its name, and address, or its coordinates,
+	// when it has none
+	b := &bot{}
+	tg := newBot(t, b)
+	sent, err := tg.SendPlace(context.Background(), "7", messaging.Place{Name: "Livraria Lello", Lat: 41.1469, Lon: -8.6115, Address: "Vitória, Porto, Portugal"})
+	require.NoError(t, err)
+	require.Len(t, sent, 1)
+	_, err = tg.SendPlace(context.Background(), "7", messaging.Place{Name: "Here", Lat: 52.52, Lon: 13.4})
+	require.NoError(t, err)
+	assert.Equal(t, []sendVenueRequest{
+		{ChatID: "7", Latitude: 41.1469, Longitude: -8.6115, Title: "Livraria Lello", Address: "Vitória, Porto, Portugal"},
+		{ChatID: "7", Latitude: 52.52, Longitude: 13.4, Title: "Here", Address: "52.52, 13.4"},
+	}, b.venues)
 }

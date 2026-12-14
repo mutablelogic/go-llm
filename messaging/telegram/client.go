@@ -135,6 +135,15 @@ type sendMessageRequest struct {
 	LinkPreviewOptions *linkPreviewOptions `json:"link_preview_options,omitempty"`
 }
 
+// sendVenueRequest is a place, sent to a chat, which shows it on a map
+type sendVenueRequest struct {
+	ChatID    string  `json:"chat_id"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Title     string  `json:"title"`
+	Address   string  `json:"address"`
+}
+
 // linkPreviewOptions say whether a message's links have previews
 type linkPreviewOptions struct {
 	IsDisabled bool `json:"is_disabled"`

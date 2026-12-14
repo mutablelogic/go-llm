@@ -54,6 +54,7 @@ type Telegram struct {
 var _ messaging.Provider = (*Telegram)(nil)
 var _ messaging.Typer = (*Telegram)(nil)
 var _ messaging.FileSender = (*Telegram)(nil)
+var _ messaging.PlaceSender = (*Telegram)(nil)
 var _ messaging.Editor = (*Telegram)(nil)
 var _ messaging.Connector = (*Telegram)(nil)
 
@@ -302,6 +303,31 @@ func (t *Telegram) Send(ctx context.Context, address, text string) (_ []messagin
 		result = append(result, messaging.Sent{ID: messageID(sent), Text: true})
 	}
 	return result, nil
+}
+
+// SendPlace sends the place to the chat, as a venue, which it shows on a
+// map, with its name, and address, which is its coordinates, when it has
+// none, as a venue has to have one, and returns the message it was sent as
+func (t *Telegram) SendPlace(ctx context.Context, address string, place messaging.Place) (_ []messaging.Sent, err error) {
+	ctx, endSpan := otel.StartSpan(t.tracer, ctx, "telegram.SendPlace",
+		attribute.String("arg.address", address),
+	)
+	defer func() { endSpan(err) }()
+
+	title := strings.TrimSpace(place.Name)
+	where := strings.TrimSpace(place.Address)
+	coordinates := strconv.FormatFloat(place.Lat, 'f', -1, 64) + ", " + strconv.FormatFloat(place.Lon, 'f', -1, 64)
+	if where == "" {
+		where = coordinates
+	}
+	if title == "" {
+		title = where
+	}
+	sent, err := call[message](ctx, t.client, "sendVenue", sendVenueRequest{ChatID: address, Latitude: place.Lat, Longitude: place.Lon, Title: title, Address: where})
+	if err != nil {
+		return nil, err
+	}
+	return []messaging.Sent{{ID: messageID(sent)}}, nil
 }
 
 // SendFile sends the file to the chat, as a photo, when it's an image

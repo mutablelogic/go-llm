@@ -756,3 +756,44 @@ func Test_Messaging_SlowPosition(t *testing.T) {
 		t.Fatal("the chat's message wasn't sent after its position")
 	}
 }
+
+// placeFake is a provider which can send places, which it records, as a
+// message of the place's name, and address
+type placeFake struct {
+	*fake
+}
+
+func (f placeFake) SendPlace(_ context.Context, address string, place messaging.Place) ([]messaging.Sent, error) {
+	return f.Send(context.Background(), address, fmt.Sprintf("place %s, %s, %v,%v", place.Name, place.Address, place.Lat, place.Lon))
+}
+
+func Test_Messaging_Places(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := placeFake{newFake("fake")}
+	plain := newFake("plain")
+	m, err := messaging.New(messaging.NewStore(), messaging.WithProvider(provider), messaging.WithProvider(plain), messaging.WithPlaces(func(_ context.Context, lat, lon float64) (string, error) {
+		return fmt.Sprintf("area of %v,%v", lat, lon), nil
+	}))
+	require.NoError(t, err)
+	go m.Run(ctx, nil)
+	id := uuid.New()
+	for _, p := range []*fake{provider.fake, plain} {
+		link, _, err := m.Connect(ctx, id, p.name)
+		require.NoError(t, err)
+		p.incoming <- messaging.Message{Address: "1", Code: code(t, link)}
+	}
+	require.Eventually(t, func() bool {
+		return len(provider.messages("1")) == 1 && len(plain.messages("1")) == 1
+	}, time.Second, 10*time.Millisecond)
+
+	// A reply's places are links to OpenStreetMap, and are sent after it,
+	// with their areas, by a provider which can send them
+	require.NoError(t, m.Reply(ctx, id, messaging.Outgoing{Text: "Try [Lello](geo:41.1469,-8.6115)."}))
+	link := "Try [Lello](https://www.openstreetmap.org/?mlat=41.1469&mlon=-8.6115#map=17/41.1469/-8.6115)."
+	assert.Equal(t, []string{link, "place Lello, area of 41.1469,-8.6115, 41.1469,-8.6115"}, provider.messages("1")[1:])
+	assert.Equal(t, []string{link}, plain.messages("1")[1:])
+
+	_, err = messaging.New(messaging.NewStore(), messaging.WithPlaces(nil))
+	assert.ErrorIs(t, err, llm.ErrBadParameter)
+}
