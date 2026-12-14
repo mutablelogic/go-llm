@@ -43,7 +43,7 @@ type WebhookCmd struct {
 type WebhookCreateCmd struct {
 	Description []string `arg:"" name:"description" help:"What the webhook is for, which can be more than one argument."`
 	Session     string   `name:"session" required:"" help:"Identifier of the session which its calls are for."`
-	Type        string   `name:"type" help:"Protocol of the service which calls it: generic, github, aftership or pidgeon." default:"generic"`
+	Type        string   `name:"type" help:"Protocol of the service which calls it: generic, github or pidgeon." default:"generic"`
 	Secret      string   `name:"secret" env:"WEBHOOK_SECRET" help:"Secret which the service signs its calls with, when it gives one."`
 }
 

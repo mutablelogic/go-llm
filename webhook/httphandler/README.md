@@ -2,7 +2,7 @@
 
 ## Webhook Operations
 
-A webhook is a URL which a service calls, such as GitHub, when an issue is opened, or Pidgeon, when an email arrives. Each webhook is for a `session`, and has a `description`, and a `type`, which is the protocol of the service which calls it: `generic`, `github`, `aftership` or `pidgeon`. The protocol says how a call is verified, which headers are kept, and what happened, such as `issues.opened`, and which delivery it is, so a delivery which is sent again is only kept once.
+A webhook is a URL which a service calls, such as GitHub, when an issue is opened, or Pidgeon, when an email arrives. Each webhook is for a `session`, and has a `description`, and a `type`, which is the protocol of the service which calls it: `generic`, `github` or `pidgeon`. The protocol says how a call is verified, which headers are kept, and what happened, such as `issues.opened`, and which delivery it is, so a delivery which is sent again is only kept once.
 
 A webhook's URL has a random token, which is returned once, when it's created, as its `token`, and its `url`, of the server's public endpoint. Only the token's hash is kept. A webhook can have a `secret`, which its service signs its calls with, which is set when it's created, or later, such as when a service gives it once the URL is registered there. A secret is never returned: `has_secret` says whether there is one.
 
