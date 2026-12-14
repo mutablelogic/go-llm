@@ -156,7 +156,7 @@ func (self *Store) Exists(ctx context.Context, id uuid.UUID) (err error) {
 }
 
 // ListMessages returns the session's messages which the request selects,
-// as session.Messages does, reading only those which are returned. Returns
+// as session.Store says, reading only those which are returned. Returns
 // ErrNotFound when there's no session.
 func (self *Store) ListMessages(ctx context.Context, id uuid.UUID, req schema.MessageListRequest) (_ schema.MessageList, err error) {
 	ctx, end := self.span(ctx, "ListMessages", attribute.String("arg.id", id.String()), attribute.String("arg.req", req.String()))

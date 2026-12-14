@@ -1,6 +1,5 @@
 // Package session is the store of the registry's sessions: its interface,
-// and its implementations, which are in its packages, such as file, of a
-// file of each session, and sqlite, of a database
+// and its implementation, in package sqlite, of a database
 package session
 
 import (
@@ -37,8 +36,12 @@ type Store interface {
 	Exists(ctx context.Context, id uuid.UUID) error
 
 	// ListMessages returns the session's messages which the request
-	// selects, as Messages does, without reading those it doesn't. Returns
-	// ErrNotFound when there's no session.
+	// selects: of the role, when it has one, of the conversation's context
+	// only, when it's asked for, which is from its last marker whose summary
+	// was written, from the offset, or, when that's negative, that many from
+	// the end, and at most the limit of them, with how many there are, and
+	// the offset they start at, from the start, without reading those it
+	// doesn't return. Returns ErrNotFound when there's no session.
 	ListMessages(ctx context.Context, id uuid.UUID, req schema.MessageListRequest) (schema.MessageList, error)
 
 	// List returns the sessions, without their messages, most recently
@@ -64,41 +67,12 @@ type Store interface {
 	// created or updated, the data is its serial, as a SessionEvent. It
 	// returns a channel which is sent nil, or an error when the store stops,
 	// once the watch has ended. A store which isn't changed by others, such
-	// as files which only its server writes, sends no events.
+	// as a database which only its server writes, sends no events.
 	Watch(context.Context, chan<- eventschema.Change) (<-chan error, error)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC FUNCTIONS
-
-// Messages returns the messages which the request selects, which a store's
-// ListMessages returns: of the role, when it has one, of the conversation's
-// context only, when it's asked for, which is from its last marker whose
-// summary was written, from the offset, or, when that's negative, that many
-// from the end, and at most the limit of them, with how many there are, and
-// the offset they start at, from the start
-func Messages(messages []providerschema.Message, req schema.MessageListRequest) schema.MessageList {
-	if req.Context {
-		messages = messages[ContextStart(messages):]
-	}
-	body := make([]providerschema.Message, 0, len(messages))
-	for _, message := range messages {
-		if req.Role == "" || message.Role() == req.Role {
-			body = append(body, message)
-		}
-	}
-	count := len(body)
-	offset := Offset(req.Offset, uint(count))
-	body = body[offset:]
-	if req.Limit != nil && *req.Limit < uint(len(body)) {
-		// Compared unsigned, so a limit which is more than an int doesn't
-		// overflow
-		body = body[:*req.Limit]
-	}
-	list := schema.MessageList{MessageListRequest: req, Count: uint(count), Body: body}
-	list.Offset = offset
-	return list
-}
 
 // ContextStart returns the index of the first message of the conversation's
 // context, which is its last marker whose summary was written, or zero, when

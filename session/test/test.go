@@ -131,7 +131,7 @@ func Store(t *testing.T, newStore func(t *testing.T) session.Store) {
 	})
 
 	t.Run("ListMessages", func(t *testing.T) {
-		// A session's messages are listed as session.Messages lists them, of
+		// A session's messages are listed as listMessages lists them, of
 		// the role, of the context, which starts at the last marker whose
 		// summary was written, from the offset, or from the end, and at most
 		// the limit of them
@@ -153,7 +153,7 @@ func Store(t *testing.T, newStore func(t *testing.T) session.Store) {
 				for _, offset := range []int{0, 1, 3, 20, -1, -3, -20} {
 					for _, limit := range []*uint{nil, types.Ptr(uint(0)), types.Ptr(uint(2)), types.Ptr(uint(100)), types.Ptr(^uint(0))} {
 						req := schema.MessageListRequest{Role: role, Context: context, Offset: offset, Limit: limit}
-						want := session.Messages(s.Messages, req)
+						want := listMessages(s.Messages, req)
 						got, err := store.ListMessages(ctx, s.ID, req)
 						require.NoError(t, err, req.String())
 						assert.Equal(t, want.Count, got.Count, req.String())
@@ -324,6 +324,35 @@ func Messages(texts ...string) []providerschema.Message {
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
+
+// listMessages returns the messages which the request selects, as a
+// store's ListMessages does, of all of them, which it's compared with: of the role, when it has one, of the conversation's
+// context only, when it's asked for, which is from its last marker whose
+// summary was written, from the offset, or, when that's negative, that many
+// from the end, and at most the limit of them, with how many there are, and
+// the offset they start at, from the start
+func listMessages(messages []providerschema.Message, req schema.MessageListRequest) schema.MessageList {
+	if req.Context {
+		messages = messages[session.ContextStart(messages):]
+	}
+	body := make([]providerschema.Message, 0, len(messages))
+	for _, message := range messages {
+		if req.Role == "" || message.Role() == req.Role {
+			body = append(body, message)
+		}
+	}
+	count := len(body)
+	offset := session.Offset(req.Offset, uint(count))
+	body = body[offset:]
+	if req.Limit != nil && *req.Limit < uint(len(body)) {
+		// Compared unsigned, so a limit which is more than an int doesn't
+		// overflow
+		body = body[:*req.Limit]
+	}
+	list := schema.MessageList{MessageListRequest: req, Count: uint(count), Body: body}
+	list.Offset = offset
+	return list
+}
 
 // marker returns a marker of the status, of the context role
 func marker(status providerschema.MarkerStatus) providerschema.Message {
