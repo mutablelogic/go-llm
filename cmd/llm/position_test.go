@@ -66,7 +66,10 @@ func Test_PositionLookup(t *testing.T) {
 	assert.Equal(t, [2]float64{38.72, -9.14}, [2]float64{lat, lon})
 
 	// Its error, when it fails
-	ns.err = errors.New("down")
+	failing, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	require.NoError(t, failing.Add(&placeNamespace{name: geo.Name, err: errors.New("down")}))
+	l.tools.Store(failing)
 	_, err = l.PlaceAt(ctx, 0, 0)
 	assert.EqualError(t, err, "down")
 
