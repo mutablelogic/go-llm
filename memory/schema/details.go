@@ -51,12 +51,14 @@ type PositionRequest struct {
 
 // Move is the person's position, shared in a session, being in another
 // place from the one which was known: the session, the place before, which
-// is empty when none was known, or it was declined, the place now, the time
-// zone there, when it's known, and where the position came from
+// is empty when none was known, or it was declined, the place now, and its
+// coordinates, to about a kilometre, the time zone there, when it's known,
+// and where the position came from
 type Move struct {
 	Session  uuid.UUID `json:"-"`
 	From     string    `json:"from,omitempty"`
 	To       string    `json:"to"`
+	Position Position  `json:"position"`
 	Timezone string    `json:"timezone,omitempty"`
 	Source   string    `json:"source,omitempty"`
 }

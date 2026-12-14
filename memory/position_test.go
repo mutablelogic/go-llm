@@ -331,8 +331,8 @@ func Test_Moved(t *testing.T) {
 		_, err = m.SetPosition(t.Context(), shared(at(38.71, -9.13, "telegram")))
 		require.NoError(t, err)
 		assert.Equal(t, []schema.Move{
-			{Session: session, To: "Mitte, Berlin, Germany", Timezone: "Europe/Berlin", Source: "browser"},
-			{Session: session, From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Timezone: "Europe/Lisbon", Source: "telegram"},
+			{Session: session, To: "Mitte, Berlin, Germany", Position: schema.Position{Lat: 52.52, Lon: 13.38}, Timezone: "Europe/Berlin", Source: "browser"},
+			{Session: session, From: "Mitte, Berlin, Germany", To: "Alfama, Lisbon, Portugal", Position: schema.Position{Lat: 38.71, Lon: -9.13}, Timezone: "Europe/Lisbon", Source: "telegram"},
 		}, moves)
 	})
 

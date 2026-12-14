@@ -94,7 +94,7 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 	if !declined(details, schema.FieldLocation) {
 		if req.Session != uuid.Nil() {
 			if before := details.Get(schema.FieldLocation); before == nil || before.Value != place {
-				move = &schema.Move{Session: req.Session, To: place, Source: source}
+				move = &schema.Move{Session: req.Session, To: place, Position: position, Source: source}
 				if before != nil {
 					move.From = before.Value
 				}

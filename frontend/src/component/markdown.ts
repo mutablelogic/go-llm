@@ -1,7 +1,8 @@
 // Markdown, such as a model's reply, rendered as HTML, which is sanitized,
 // as a model's reply can have anything in it, with links which open in a new
-// tab, and a QR code under a link which connects a Telegram chat, so it can
-// be scanned with a phone, and the styles of what it renders
+// tab, a QR code under a link which connects a Telegram chat, so it can be
+// scanned with a phone, a map under a link to a place, and the styles of what
+// it renders
 
 import { css } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -13,12 +14,57 @@ import { renderSVG } from 'uqr';
 // messaging:connect tool returns it, such as https://t.me/bot?start=code
 const connectLink = /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}\?start=[A-Za-z0-9_-]{1,64}$/;
 
+// geoLink is a link to a place, by its coordinates, as a geo URI (RFC 5870),
+// such as geo:52.5163,13.3777, which can have an altitude, and parameters
+const geoLink = /^geo:(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:,[-\d.]+)?(?:[;?].*)?$/i;
+
+// mapEmbed is the start of the address of a map which OpenStreetMap embeds,
+// which only frames whose address starts with it are kept as
+const mapEmbed = 'https://www.openstreetmap.org/export/embed.html?';
+
+// maxMaps is the most maps a text has, so a list of places doesn't have a
+// map for each, and maps are those of the text being rendered, which are
+// after its text, so they don't break its sentences
+const maxMaps = 3;
+let maps: string[] = [];
+
+// place returns the coordinates of a geo URI, or undefined, when it isn't
+// one, or they aren't on Earth
+function place(href: string): { lat: number; lon: number } | undefined {
+    const match = geoLink.exec(href);
+    if (!match) {
+        return undefined;
+    }
+    const lat = Number(match[1]);
+    const lon = Number(match[2]);
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        return undefined;
+    }
+    return { lat, lon };
+}
+
 // A link which connects a chat has its QR code under it, which is made in
-// the browser, as an image, so it's sanitized as one. Other links are
-// rendered as they are.
+// the browser, as an image, so it's sanitized as one. A link to a place is
+// to it on OpenStreetMap, with its map after the text, for the first few. Other
+// links are rendered as they are.
 marked.use({
     renderer: {
         link(token) {
+            const at = place(token.href);
+            if (at) {
+                const view = `https://www.openstreetmap.org/?mlat=${at.lat}&mlon=${at.lon}#map=17/${at.lat}/${at.lon}`;
+                const text = this.parser.parseInline(token.tokens);
+                const link = `<a href="${escapeAttribute(view)}">${text}</a>`;
+                if (maps.length >= maxMaps) {
+                    return link;
+                }
+                const dlat = 0.003;
+                const dlon = dlat / Math.max(Math.cos(at.lat * Math.PI / 180), 0.1);
+                const bbox = [at.lon - dlon, at.lat - dlat, at.lon + dlon, at.lat + dlat].map((v) => v.toFixed(5)).join(',');
+                const src = `${mapEmbed}bbox=${bbox}&layer=mapnik&marker=${at.lat},${at.lon}`;
+                maps.push(`<iframe class="map" src="${escapeAttribute(src)}" title="A map of ${escapeAttribute(token.text)}, from OpenStreetMap" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`);
+                return link;
+            }
             if (!connectLink.test(token.href)) {
                 return false;
             }
@@ -36,6 +82,13 @@ function escapeAttribute(text: string): string {
     return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// A frame is only kept when it's a map which OpenStreetMap embeds
+DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName === 'iframe' && !(node instanceof HTMLIFrameElement && node.getAttribute('src')?.startsWith(mapEmbed))) {
+        node.parentNode?.removeChild(node);
+    }
+});
+
 // Links open in a new tab, without the page they're opened from
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node instanceof HTMLAnchorElement) {
@@ -50,7 +103,8 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 // undefined, to keep it, so only links, and images, are resolved, rather
 // than the same text in code, or prose.
 export function markdown(text: string, resolve?: (href: string) => string | undefined): unknown {
-    const html = marked.parse(text, {
+    maps = [];
+    let html = marked.parse(text, {
         async: false,
         gfm: true,
         walkTokens: resolve ? (token) => {
@@ -59,7 +113,10 @@ export function markdown(text: string, resolve?: (href: string) => string | unde
             }
         } : undefined,
     });
-    return unsafeHTML(DOMPurify.sanitize(html));
+    if (maps.length > 0) {
+        html += `<div class="maps">${maps.join('')}</div>`;
+    }
+    return unsafeHTML(DOMPurify.sanitize(html, { ADD_TAGS: ['iframe'], ADD_ATTR: ['loading', 'referrerpolicy'] }));
 }
 
 // markdownStyles are the styles of the HTML which markdown returns, within
@@ -108,6 +165,21 @@ export const markdownStyles = css`
         margin: 0.5rem 0;
         background: #fff;
         image-rendering: pixelated;
+    }
+
+    .markdown .maps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.75rem 0 0;
+    }
+
+    .markdown iframe.map {
+        display: block;
+        flex: 1 1 16rem;
+        max-width: 24rem;
+        height: 12rem;
+        border: 1px solid var(--cds-border-subtle-01);
     }
 
     .markdown code {
