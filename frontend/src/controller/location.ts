@@ -51,17 +51,26 @@ export class LocationController {
             return;
         }
         view.locating = true;
+        const started = performance.now();
         try {
+            await logPermission();
+            console.debug('[location] finding where you are', options);
             const position = await currentPosition();
+            console.debug('[location] found in %d ms, to %d m, near %s, %s',
+                Math.round(performance.now() - started), Math.round(position.coords.accuracy),
+                position.coords.latitude.toFixed(2), position.coords.longitude.toFixed(2));
             const details = await setPosition({
                 lat: position.coords.latitude,
                 lon: position.coords.longitude,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 source: 'browser',
             });
+            console.debug('[location] set', details.location, details.timezone);
             this.shared(details);
         } catch (error) {
             const code = (error as GeolocationPositionError | undefined)?.code;
+            console.warn('[location] failed after %d ms: %s, code %s', Math.round(performance.now() - started),
+                (error as { message?: string } | undefined)?.message ?? String(error), code ?? 'none');
             if (typeof code === 'number' && errors[code]) {
                 this.notifications.error("Your location couldn't be shared", errors[code]);
             } else {
@@ -97,6 +106,18 @@ export class LocationController {
 // needs a page which is secure, such as one served over HTTPS, or locally
 function supported(): boolean {
     return window.isSecureContext && 'geolocation' in navigator;
+}
+
+// logPermission logs whether the page is secure, and whether it's allowed to
+// know where the person is, which the browser says it is, or asks, or not
+async function logPermission() {
+    let state = 'unknown';
+    try {
+        state = (await navigator.permissions.query({ name: 'geolocation' })).state;
+    } catch {
+        // The browser can't say, such as an older Safari
+    }
+    console.debug('[location] secure page: %s, permission: %s', window.isSecureContext, state);
 }
 
 // currentPosition returns where the browser finds the person is, or its error
