@@ -216,7 +216,7 @@ func Test_RunEventUnavailableNamespace(t *testing.T) {
 	require.NoError(t, tk.Add(news))
 	r, err := registry.New(registry.WithToolkit(tk), registry.WithAgentStore(test.NewAgentStore()), registry.WithSessionStore(test.NewSessionStore()))
 	require.NoError(t, err)
-	p := newScripted(reply)
+	p := newScripted(reply, reply)
 	p.models = []string{"model"}
 	require.NoError(t, r.Add("", p))
 	all, err := agents.All()
@@ -238,6 +238,21 @@ func Test_RunEventUnavailableNamespace(t *testing.T) {
 	for _, tool := range p.asked[0].tools {
 		assert.NotContains(t, tool, "newsapi")
 	}
+
+	// A session with all the tools, and a connector's, which had none then,
+	// so isn't one of them, runs once the connector has tools, which are
+	// named twice, by "*" and by the connector's, but given once
+	empty := toolkit.NewNamespace("connector", "")
+	require.NoError(t, tk.Add(empty))
+	all2, err := r.CreateSession(ctx, schema.SessionMeta{GeneratorMeta: schema.GeneratorMeta{Model: types.Ptr("model"), Tools: []string{"*", "connector:*"}}})
+	require.NoError(t, err)
+	require.NoError(t, tk.Remove(empty))
+	require.NoError(t, tk.Add(toolkit.NewNamespace("connector", "", eventTool{})))
+	asked := len(p.asked)
+	_, err = r.RunEvent(ctx, uuid.New(), schema.RunEventRequest{Session: all2.ID, Input: input}, nil)
+	require.NoError(t, err)
+	require.Greater(t, len(p.asked), asked)
+	assert.Contains(t, p.asked[asked].tools, "connector__heartbeats")
 }
 
 // eventTool is a tool of the heartbeat namespace, which an event isn't given

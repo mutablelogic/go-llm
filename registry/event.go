@@ -249,6 +249,10 @@ func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]s
 			result = append(result, name)
 		}
 	}
+	slices.Sort(result)
+	result = slices.Compact(result)
+
+	// Once they're each named once, as the toolkit rejects a tool named twice
 	if r.toolkit != nil && len(result) > 0 {
 		if _, skipped, err := r.toolkit.AvailableTools(ctx, result...); err != nil {
 			return nil, err
@@ -257,8 +261,7 @@ func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]s
 			result = slices.DeleteFunc(result, func(name string) bool { return slices.Contains(skipped, name) })
 		}
 	}
-	slices.Sort(result)
-	return slices.Compact(result), nil
+	return result, nil
 }
 
 // eventSession returns the session of the event, which is created, when
