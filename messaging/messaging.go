@@ -46,6 +46,7 @@ type Messaging struct {
 	broadcaster *broadcaster.Broadcaster
 	tracer      trace.Tracer
 	chat        ChatFunc
+	position    PositionFunc
 	session     SessionFunc
 	open        OpenFunc
 	links       LinkFunc
@@ -165,6 +166,7 @@ func New(store Store, opts ...Opt) (*Messaging, error) {
 		broadcaster: o.broadcaster,
 		tracer:      o.tracer,
 		chat:        o.chat,
+		position:    o.position,
 		session:     o.session,
 		open:        o.open,
 		links:       o.links,
@@ -536,6 +538,7 @@ func (m *Messaging) received(ctx context.Context, logger *slog.Logger, provider 
 		attribute.Bool("arg.code", message.Code != ""),
 		attribute.Int("arg.text", len(message.Text)),
 		attribute.Int("arg.attachments", len(message.Attachments)),
+		attribute.Bool("arg.position", message.Position != nil),
 	)
 	defer func() { endSpan(err) }()
 
@@ -558,7 +561,17 @@ func (m *Messaging) received(ctx context.Context, logger *slog.Logger, provider 
 	} else if !ok {
 		logger.InfoContext(ctx, "message from a chat which isn't connected ignored", "provider", provider.Name(), "address", message.Address, "chat", message.Title)
 		return nil
-	} else if (strings.TrimSpace(message.Text) == "" && len(message.Attachments) == 0) || m.chat == nil {
+	}
+
+	// A position which was shared sets where the person is, and isn't sent
+	// to the session as a message, so it isn't answered, apart from by what
+	// setting it does, such as telling the session they're somewhere else
+	if message.Position != nil && m.position != nil {
+		if err := m.position(ctx, channel, *message.Position); err != nil {
+			logger.WarnContext(ctx, "position not set", "provider", provider.Name(), "session", channel.Session, "error", err.Error())
+		}
+	}
+	if (strings.TrimSpace(message.Text) == "" && len(message.Attachments) == 0) || m.chat == nil {
 		return nil
 	}
 	if !m.enqueue(ctx, logger, received{channel: channel, message: message, span: trace.SpanContextFromContext(ctx)}) {

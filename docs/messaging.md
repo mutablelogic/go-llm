@@ -21,6 +21,7 @@ llm chat "Let's talk on Telegram"
 - **Groups:** everyone in a connected group can talk to the assistant, and see what it remembers about you. Only connect groups whose people you'd tell.
 - **Who said it:** each message says where it came from, and who sent it.
 - **Ignored:** messages from chats which aren't connected are ignored.
+- **Locations:** a location or place you share with the bot, in a private chat, sets where you are, as the web UI's button does. It isn't answered as a message. The `position` agent speaks only when something is useful there. A live location counts where it started. In groups, locations are ignored.
 
 ## Running the bot
 

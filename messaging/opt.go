@@ -25,7 +25,13 @@ type opt struct {
 	session     SessionFunc
 	open        OpenFunc
 	links       LinkFunc
+	position    PositionFunc
 }
+
+// PositionFunc sets where the person is, from the position they shared, in
+// the channel's chat, for the channel's session, such as by setting their
+// location, from the channel's provider
+type PositionFunc func(ctx context.Context, channel schema.Channel, position Position) error
 
 // ChatFunc sends the message, which was sent in the channel's chat, to the
 // channel's session, and returns once its model has replied, such as by
@@ -133,6 +139,19 @@ func WithLinks(fn LinkFunc) Opt {
 func WithFiles(fn OpenFunc) Opt {
 	return func(o *opt) error {
 		o.open = fn
+		return nil
+	}
+}
+
+// WithPosition sets the function which sets where the person is, from a
+// position shared in a chat with them alone, such as a location. Without
+// it, shared positions are ignored.
+func WithPosition(fn PositionFunc) Opt {
+	return func(o *opt) error {
+		if fn == nil {
+			return llm.ErrBadParameter.With("missing position")
+		}
+		o.position = fn
 		return nil
 	}
 }

@@ -145,6 +145,12 @@ type Attachment struct {
 	Unavailable string
 }
 
+// Position is coordinates, which were shared in a chat
+type Position struct {
+	Lat float64
+	Lon float64
+}
+
 // Message is a message sent to a provider, from a chat
 type Message struct {
 	// Address is the chat it was sent in
@@ -170,6 +176,11 @@ type Message struct {
 	// Attachments are the files sent with it, such as photos, documents,
 	// and voice messages, which are opened when they're kept
 	Attachments []Attachment
+
+	// Position is where the person who sent it is, when they shared it, such
+	// as a location, or a place, in a chat with them alone, and nil
+	// otherwise, as a group's isn't one person's
+	Position *Position
 
 	// Time is when it was sent
 	Time time.Time

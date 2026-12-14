@@ -61,6 +61,23 @@ type message struct {
 	Audio        *media      `json:"audio,omitempty"`
 	Video        *media      `json:"video,omitempty"`
 	VideoNote    *media      `json:"video_note,omitempty"`
+	Location     *location   `json:"location,omitempty"`
+	Venue        *venue      `json:"venue,omitempty"`
+}
+
+// location is a point on the map, which was shared, and is live, when it has
+// a live period, whose updates are edits of its message
+type location struct {
+	Latitude   float64 `json:"latitude"`
+	Longitude  float64 `json:"longitude"`
+	LivePeriod int     `json:"live_period,omitempty"`
+}
+
+// venue is a place, which was shared, with its location
+type venue struct {
+	Location location `json:"location"`
+	Title    string   `json:"title"`
+	Address  string   `json:"address"`
 }
 
 // photoSize is one of the sizes of a photo

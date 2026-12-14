@@ -17,6 +17,8 @@ import (
 	heartbeat "github.com/mutablelogic/go-llm/heartbeat"
 	memory "github.com/mutablelogic/go-llm/memory"
 	memoryschema "github.com/mutablelogic/go-llm/memory/schema"
+	messaging "github.com/mutablelogic/go-llm/messaging"
+	messagingschema "github.com/mutablelogic/go-llm/messaging/schema"
 	registry "github.com/mutablelogic/go-llm/registry"
 	registryschema "github.com/mutablelogic/go-llm/registry/schema"
 )
@@ -101,5 +103,20 @@ func runEventWith(events *atomic.Pointer[registry.Registry], logger *slog.Logger
 		}
 		logger.InfoContext(ctx, "position agent run", "session", req.Session, "event", response.Session.ID, "reply", string(response.Run.Reply))
 		return nil
+	}
+}
+
+// sharePosition returns what sets where the person is, from a position
+// shared in a chat, for the chat's session, from its provider, such as
+// telegram, which runs the position agent, when it's another place
+func sharePosition(mem *memory.Memory) messaging.PositionFunc {
+	return func(ctx context.Context, channel messagingschema.Channel, position messaging.Position) error {
+		_, err := mem.SetPosition(ctx, memoryschema.PositionRequest{
+			Lat:     &position.Lat,
+			Lon:     &position.Lon,
+			Source:  channel.Provider,
+			Session: channel.Session,
+		})
+		return err
 	}
 }
