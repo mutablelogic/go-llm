@@ -11,7 +11,7 @@ import (
 
 	// Packages
 	gofiler "github.com/mutablelogic/go-filer"
-	filerfs "github.com/mutablelogic/go-filer/filer/fs"
+	filerfs "github.com/mutablelogic/go-filer/backend/fs"
 	llm "github.com/mutablelogic/go-llm"
 	namespace "github.com/mutablelogic/go-llm/mcp/namespace"
 	workspace "github.com/mutablelogic/go-llm/workspace"

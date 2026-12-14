@@ -16,7 +16,7 @@ import (
 
 	// Packages
 	gofiler "github.com/mutablelogic/go-filer"
-	filerschema "github.com/mutablelogic/go-filer/filer/schema"
+	filerschema "github.com/mutablelogic/go-filer/schema"
 	llm "github.com/mutablelogic/go-llm"
 	workspace "github.com/mutablelogic/go-llm/workspace"
 	schema "github.com/mutablelogic/go-llm/workspace/schema"

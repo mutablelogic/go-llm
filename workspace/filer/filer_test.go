@@ -10,7 +10,7 @@ import (
 
 	// Packages
 	gofiler "github.com/mutablelogic/go-filer"
-	filerfs "github.com/mutablelogic/go-filer/filer/fs"
+	filerfs "github.com/mutablelogic/go-filer/backend/fs"
 	llm "github.com/mutablelogic/go-llm"
 	client "github.com/mutablelogic/go-llm/mcp/client"
 	workspace "github.com/mutablelogic/go-llm/workspace"
