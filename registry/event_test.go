@@ -204,6 +204,42 @@ func Test_RunEvent(t *testing.T) {
 	assert.ErrorIs(t, err, llm.ErrServiceUnavailable)
 }
 
+func Test_RunEventUnavailableNamespace(t *testing.T) {
+	ctx := context.Background()
+	input := json.RawMessage(`{"title":"News","prompt":"Check the news","context":"Now: 08:00"}`)
+	reply := call(toolkit.RespondName, `{"result":{"message":"Nothing new","importance":"notify"}}`)
+
+	// A session whose tools include a namespace which is then removed, as
+	// when its key is
+	tk := test.NewToolkit(t)
+	news := toolkit.NewNamespace("newsapi", "", eventTool{})
+	require.NoError(t, tk.Add(news))
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithAgentStore(test.NewAgentStore()), registry.WithSessionStore(test.NewSessionStore()))
+	require.NoError(t, err)
+	p := newScripted(reply)
+	p.models = []string{"model"}
+	require.NoError(t, r.Add("", p))
+	all, err := agents.All()
+	require.NoError(t, err)
+	for _, meta := range all {
+		_, _, err := r.CreateAgent(ctx, meta)
+		require.NoError(t, err)
+	}
+	parent, err := r.CreateSession(ctx, schema.SessionMeta{GeneratorMeta: schema.GeneratorMeta{Model: types.Ptr("model"), Tools: []string{"newsapi:*", "weather:*"}}})
+	require.NoError(t, err)
+	require.NoError(t, tk.Remove(news))
+
+	// The event still runs, without the namespace's tools
+	response, err := r.RunEvent(ctx, uuid.New(), schema.RunEventRequest{Session: parent.ID, Input: input}, nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"message":"Nothing new","importance":"notify"}`, string(response.Run.Reply))
+	require.NotEmpty(t, p.asked)
+	assert.Contains(t, p.asked[0].tools, "weather__current")
+	for _, tool := range p.asked[0].tools {
+		assert.NotContains(t, tool, "newsapi")
+	}
+}
+
 // eventTool is a tool of the heartbeat namespace, which an event isn't given
 type eventTool struct{ toolkit.Base }
 
