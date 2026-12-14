@@ -10,6 +10,7 @@ import (
 	client "github.com/mutablelogic/go-client"
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	deepseek "github.com/mutablelogic/go-llm/toolkit/deepseek"
+	geo "github.com/mutablelogic/go-llm/toolkit/geo"
 	homeassistant "github.com/mutablelogic/go-llm/toolkit/homeassistant"
 	httphandler "github.com/mutablelogic/go-llm/toolkit/httphandler"
 	newsapi "github.com/mutablelogic/go-llm/toolkit/newsapi"
@@ -62,6 +63,12 @@ const (
 	// endpoint of the webhook server's API, such as
 	// http://localhost:8087/api, which adds the webhook namespace
 	WebhookEndpointCredential = "WEBHOOK_ENDPOINT"
+
+	// GeoEndpointCredential is the key of the credential holding the
+	// endpoint of a Nominatim server, which adds the geo tools. The public
+	// one, https://nominatim.openstreetmap.org, has a usage policy, which has
+	// to be followed: https://operations.osmfoundation.org/policies/nominatim/
+	GeoEndpointCredential = "NOMINATIM_URL"
 
 	// sourceURL is where the application is from, which its User-Agent has,
 	// after its name, and version, as some services need to know what it is
@@ -129,6 +136,7 @@ func AddTools(ctx server.Cmd, tools *toolkit.Toolkit) error {
 		addNamespace(ctx, tools, deepseek.Name, DeepSeekCredential, deepseek.New),
 		addNamespace(ctx, tools, newsapi.Name, NewsAPICredential, newsapi.New),
 		addHomeAssistantTools(ctx, tools),
+		addNamespace(ctx, tools, geo.Name, GeoEndpointCredential, geo.New),
 		addWebhook(ctx, tools),
 	)
 }

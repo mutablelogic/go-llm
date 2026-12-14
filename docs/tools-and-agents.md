@@ -11,6 +11,7 @@ Tools are what models call, in namespaces, such as `weatherapi:current`. A conve
 | `llm` | List models, speak, make images, read documents, transcribe, read the conversation's files, and manage agents | Always added |
 | `weatherapi` | Current weather, forecasts and alerts | `WEATHERAPI_API_KEY` |
 | `newsapi` | News articles, headlines and sources | `NEWSAPI_API_KEY` |
+| `geo` | Find places by name or address, places of a kind nearby, and the place at coordinates, from OpenStreetMap | `NOMINATIM_URL`, a [Nominatim](https://nominatim.org) server |
 | `homeassistant` | Query, search and control smart home devices | `HOMEASSISTANT_URL`, `HOMEASSISTANT_API_KEY` |
 | `ollama` | Web search and fetch, with Ollama's cloud | `OLLAMA_API_KEY` |
 | `deepseek` | Web search and fetch, with DeepSeek's | `DEEPSEEK_API_KEY` |
@@ -19,6 +20,7 @@ Tools are what models call, in namespaces, such as `weatherapi:current`. A conve
 | *a connector's* | The tools of a remote MCP server | A connector |
 
 - **Web search costs money:** Ollama's is free up to a monthly quota, and DeepSeek's is charged per call.
+- **The public Nominatim server,** `https://nominatim.openstreetmap.org`, has a [usage policy](https://operations.osmfoundation.org/policies/nominatim/) to follow: moderate use, which the person asks for. The tools make at most one request a second, keep results for a day, and round the coordinates of a nearby search to about a kilometre.
 - **Browsing them:** the Tools page lists the namespaces and their tools, or `llm tools`, and `llm call` calls one.
 
 ### The `llm` tools

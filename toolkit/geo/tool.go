@@ -1,0 +1,263 @@
+package geo
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"math"
+	"slices"
+	"strings"
+
+	// Packages
+	llm "github.com/mutablelogic/go-llm"
+	toolkit "github.com/mutablelogic/go-llm/toolkit"
+	httpclient "github.com/mutablelogic/go-llm/toolkit/openstreetmap/httpclient"
+	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
+)
+
+////////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+type search struct {
+	toolkit.Base
+	client *httpclient.Client
+}
+
+type reverse struct {
+	toolkit.Base
+	client *httpclient.Client
+}
+
+var _ llm.Tool = (*search)(nil)
+var _ llm.Tool = (*reverse)(nil)
+
+// SearchRequest is the places which are searched for, anywhere, or near
+// coordinates
+type SearchRequest struct {
+	Query        string   `json:"query" help:"What's searched for: a place's name, an address, or a kind of place, such as cafe, or pharmacy, with near"`
+	Near         *Point   `json:"near,omitempty" help:"Coordinates the places are near, such as the person's, when they ask what's near them"`
+	Radius       float64  `json:"radius,omitempty" help:"Distance from near, in kilometres, up to 50, which is 2 when it isn't given" min:"0" max:"50"`
+	CountryCodes []string `json:"countrycodes,omitempty" help:"Countries the places are in, by their ISO 3166-1 alpha-2 codes, such as de"`
+	Limit        uint     `json:"limit,omitempty" help:"Most places, up to 10, which is 5 when it isn't given" max:"10"`
+	Language     string   `json:"language,omitempty" help:"Language of the names, such as en, or de,en, which is the place's own when it isn't given"`
+	Details      bool     `json:"details,omitempty" help:"Whether the places have more of what's known, such as their website, and opening hours"`
+}
+
+// Point is coordinates
+type Point struct {
+	Lat float64 `json:"lat" help:"Latitude, from -90 to 90" min:"-90" max:"90"`
+	Lon float64 `json:"lon" help:"Longitude, from -180 to 180" min:"-180" max:"180"`
+}
+
+// Result is the places which were found, and who their data is of, which is
+// said where they're shown
+type Result struct {
+	Places      []Place `json:"places"`
+	Attribution string  `json:"attribution"`
+}
+
+// Place is a place which was found
+type Place struct {
+	Name     string            `json:"name,omitempty"`
+	Address  string            `json:"address,omitempty"`
+	Parts    map[string]string `json:"address_parts,omitempty"`
+	Kind     string            `json:"kind,omitempty"`
+	Lat      float64           `json:"lat"`
+	Lon      float64           `json:"lon"`
+	Distance *float64          `json:"distance_km,omitempty"`
+	Ref      string            `json:"ref,omitempty"`
+	Details  map[string]string `json:"details,omitempty"`
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+const (
+	defaultRadius = 2.0  // Kilometres from near, when it isn't given
+	maxRadius     = 50.0 // Most kilometres from near
+	defaultLimit  = 5    // Places, when it isn't given
+	maxLimit      = 10   // Most places
+	maxRequested  = 40   // Most places asked for, of Nominatim, when near
+
+	// nearPrecision is the places of decimals near is rounded to, about a
+	// kilometre, so what's sent isn't exactly where someone is. Distances are
+	// from near itself.
+	nearPrecision = 2
+
+	earthRadius = 6371.0 // Kilometres
+	kmPerDegree = math.Pi * earthRadius / 180
+)
+
+////////////////////////////////////////////////////////////////////////////////
+// SEARCH
+
+func (*search) Name() string {
+	return "search"
+}
+
+func (*search) Description() string {
+	return "Find places by name or address, such as a city, a street, or a museum, or places of a kind near coordinates, such as cafes near the person, the nearest first. Returns their addresses, coordinates and distances."
+}
+
+// InputSchema returns the JSON schema for the tool input
+func (*search) InputSchema() *jsonschema.Schema {
+	return jsonschema.MustFor[SearchRequest]()
+}
+
+// Run the tool with the input
+func (s *search) Run(ctx context.Context, input json.RawMessage) (any, error) {
+	var req SearchRequest
+	if err := unmarshal(input, &req); err != nil {
+		return nil, err
+	}
+	limit := cmp.Or(req.Limit, defaultLimit)
+	radius := cmp.Or(req.Radius, defaultRadius)
+	switch {
+	case strings.TrimSpace(req.Query) == "":
+		return nil, llm.ErrBadParameter.With("query is required")
+	case req.Limit > maxLimit:
+		return nil, llm.ErrBadParameter.Withf("limit is at most %d", maxLimit)
+	case req.Radius < 0 || req.Radius > maxRadius:
+		return nil, llm.ErrBadParameter.Withf("radius is from 0 to %v kilometres", maxRadius)
+	case req.Radius != 0 && req.Near == nil:
+		return nil, llm.ErrBadParameter.With("radius needs near")
+	}
+
+	// The places of the query, or those near, which are more than are
+	// returned, as some, in the corners of the area, are further than the
+	// radius
+	request := httpclient.SearchRequest{Query: req.Query, CountryCodes: req.CountryCodes, Limit: limit, Language: req.Language, ExtraTags: req.Details}
+	if req.Near != nil {
+		if err := validPoint(*req.Near); err != nil {
+			return nil, err
+		}
+		request.ViewBox, request.Bounded = around(*req.Near, radius), true
+		request.Limit = min(limit*4, maxRequested)
+		toolkit.Logf(ctx, "Searching OpenStreetMap for places nearby")
+	} else {
+		toolkit.Logf(ctx, "Searching OpenStreetMap for places")
+	}
+	found, err := s.client.Search(ctx, &request)
+	if err != nil {
+		return nil, err
+	}
+
+	// The places, the nearest first, within the radius, when near
+	places := make([]Place, 0, len(found))
+	for _, place := range found {
+		result := placeOf(place, false)
+		if req.Near != nil {
+			distance := distance(*req.Near, Point{Lat: result.Lat, Lon: result.Lon})
+			if distance > radius {
+				continue
+			}
+			result.Distance = &distance
+		}
+		places = append(places, result)
+	}
+	if req.Near != nil {
+		slices.SortStableFunc(places, func(a, b Place) int { return cmp.Compare(*a.Distance, *b.Distance) })
+	}
+	if len(places) > int(limit) {
+		places = places[:limit]
+	}
+	return Result{Places: places, Attribution: httpclient.Attribution}, nil
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// REVERSE
+
+func (*reverse) Name() string {
+	return "reverse"
+}
+
+func (*reverse) Description() string {
+	return "Find the place at coordinates, such as where the person is: its address, and the parts of it, such as its city and country, as detailed as zoom asks for, from a country to a building."
+}
+
+// InputSchema returns the JSON schema for the tool input
+func (*reverse) InputSchema() *jsonschema.Schema {
+	return jsonschema.MustFor[httpclient.ReverseRequest]()
+}
+
+// Run the tool with the input
+func (r *reverse) Run(ctx context.Context, input json.RawMessage) (any, error) {
+	var req httpclient.ReverseRequest
+	if err := unmarshal(input, &req); err != nil {
+		return nil, err
+	}
+	toolkit.Logf(ctx, "Finding the place at coordinates, on OpenStreetMap")
+	place, err := r.client.Reverse(ctx, &req)
+	if err != nil {
+		return nil, err
+	}
+	return Result{Places: []Place{placeOf(*place, true)}, Attribution: httpclient.Attribution}, nil
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// placeOf returns the place, with the parts of its address, when parts is true
+func placeOf(place httpclient.Place, parts bool) Place {
+	result := Place{
+		Name:    place.Name,
+		Address: place.DisplayName,
+		Lat:     float64(place.Lat),
+		Lon:     float64(place.Lon),
+		Ref:     place.Ref(),
+		Details: place.ExtraTags,
+	}
+	if place.Category != "" && place.Type != "" {
+		result.Kind = place.Category + "/" + place.Type
+	}
+	if parts && len(place.Address) > 0 {
+		result.Parts = place.Address
+	}
+	return result
+}
+
+// around returns the area within the radius, in kilometres, of the point,
+// which is rounded first, and the area made larger by as much as it's moved
+func around(point Point, radius float64) *httpclient.Box {
+	scale := math.Pow(10, nearPrecision)
+	lat, lon := math.Round(point.Lat*scale)/scale, math.Round(point.Lon*scale)/scale
+	radius += kmPerDegree / scale
+	dlat := radius / kmPerDegree
+	dlon := radius / (kmPerDegree * math.Max(math.Cos(lat*math.Pi/180), 0.01))
+	return &httpclient.Box{
+		MinLat: math.Max(lat-dlat, -90),
+		MaxLat: math.Min(lat+dlat, 90),
+		MinLon: math.Max(lon-dlon, -180),
+		MaxLon: math.Min(lon+dlon, 180),
+	}
+}
+
+// distance returns the distance between the points, in kilometres, to the
+// nearest ten metres
+func distance(a, b Point) float64 {
+	lat1, lat2 := a.Lat*math.Pi/180, b.Lat*math.Pi/180
+	dlat, dlon := lat2-lat1, (b.Lon-a.Lon)*math.Pi/180
+	h := math.Pow(math.Sin(dlat/2), 2) + math.Cos(lat1)*math.Cos(lat2)*math.Pow(math.Sin(dlon/2), 2)
+	return math.Round(2*earthRadius*math.Asin(math.Sqrt(math.Min(h, 1)))*100) / 100
+}
+
+// validPoint returns ErrBadParameter when the point isn't on Earth
+func validPoint(point Point) error {
+	if math.IsNaN(point.Lat) || math.Abs(point.Lat) > 90 {
+		return llm.ErrBadParameter.With("near's latitude isn't from -90 to 90")
+	} else if math.IsNaN(point.Lon) || math.Abs(point.Lon) > 180 {
+		return llm.ErrBadParameter.With("near's longitude isn't from -180 to 180")
+	}
+	return nil
+}
+
+// unmarshal decodes the tool input, which may be empty, into v
+func unmarshal(input json.RawMessage, v any) error {
+	if len(input) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(input, v); err != nil {
+		return llm.ErrBadParameter.Withf("invalid input: %v", err)
+	}
+	return nil
+}
