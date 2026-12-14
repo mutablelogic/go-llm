@@ -715,3 +715,44 @@ func Test_Messaging_Position(t *testing.T) {
 	_, err = messaging.New(messaging.NewStore(), messaging.WithPosition(nil))
 	assert.ErrorIs(t, err, llm.ErrBadParameter)
 }
+
+func Test_Messaging_SlowPosition(t *testing.T) {
+	// A position which takes a while to set doesn't keep another chat's
+	// messages waiting, and the chat's own message after it waits its turn
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := newFake("fake")
+	chats := make(chan string, 4)
+	release := make(chan struct{})
+	m, err := messaging.New(messaging.NewStore(), messaging.WithProvider(provider), messaging.WithChat(func(_ context.Context, _ schema.Channel, message messaging.Message, _ func(string)) error {
+		chats <- message.Address + ":" + message.Text
+		return nil
+	}), messaging.WithPosition(func(context.Context, schema.Channel, messaging.Position) error {
+		<-release
+		return nil
+	}))
+	require.NoError(t, err)
+	go m.Run(ctx, nil)
+	for _, address := range []string{"1", "2"} {
+		link, _, err := m.Connect(ctx, uuid.New(), "")
+		require.NoError(t, err)
+		provider.incoming <- messaging.Message{Address: address, Code: code(t, link)}
+	}
+
+	provider.incoming <- messaging.Message{Address: "1", Position: &messaging.Position{Lat: 38.71, Lon: -9.13}}
+	provider.incoming <- messaging.Message{Address: "1", Text: "after"}
+	provider.incoming <- messaging.Message{Address: "2", Text: "other"}
+	select {
+	case got := <-chats:
+		assert.Equal(t, "2:other", got)
+	case <-time.After(time.Second):
+		t.Fatal("another chat's message waited for the position")
+	}
+	close(release)
+	select {
+	case got := <-chats:
+		assert.Equal(t, "1:after", got)
+	case <-time.After(time.Second):
+		t.Fatal("the chat's message wasn't sent after its position")
+	}
+}
