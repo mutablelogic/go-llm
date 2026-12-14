@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"strings"
+	"uuid"
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
@@ -40,8 +41,10 @@ type Lookup interface {
 // it has one, which isn't sent the position when the location is declined,
 // and the location is the coordinates, when the place can't be named. The
 // location is set, with when it was, even when it's the same, so it's known
-// how recent it is. Returns the details, or ErrBadParameter when the
-// position, or the time zone, isn't valid, and the store's errors.
+// how recent it is. When it's shared in a session, and the place isn't the
+// location which was known, the memory's moved function is told. Returns the
+// details, or ErrBadParameter when the position, or the time zone, isn't
+// valid, and the store's errors.
 func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_ schema.Details, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "memory.SetPosition",
 		attribute.String("arg.source", req.Source),
@@ -84,11 +87,19 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 	// Set them, unless they're declined, as they are now, which they may not
 	// have been, while they were looked up
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	details := clone(m.details)
 	now := m.modified()
 	var fields []schema.Field
+	var move *schema.Move
 	if !declined(details, schema.FieldLocation) {
+		if req.Session != uuid.Nil() {
+			if before := details.Get(schema.FieldLocation); before == nil || before.Value != place {
+				move = &schema.Move{Session: req.Session, To: place, Source: source}
+				if before != nil {
+					move.From = before.Value
+				}
+			}
+		}
 		if err := details.Set(schema.FieldLocation, &schema.Detail{Value: place, Position: &position, Source: source, Modified: now}); err != nil {
 			return schema.Details{}, err
 		}
@@ -101,9 +112,20 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 		fields = append(fields, schema.FieldTimezone)
 	}
 	if err := m.commit(ctx, details, schema.FieldLocation, fields...); err != nil {
+		m.mu.Unlock()
 		return schema.Details{}, err
 	}
-	return clone(m.details), nil
+	result := clone(m.details)
+	m.mu.Unlock()
+
+	// The session it was shared in is told, when it's another place
+	if move != nil && m.moved != nil {
+		if zone := result.Get(schema.FieldTimezone); zone != nil && !zone.Declined {
+			move.Timezone = zone.Value
+		}
+		m.moved(ctx, *move, clone(result))
+	}
+	return result, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////

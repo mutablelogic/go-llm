@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"uuid"
 
 	// Packages
+	llm "github.com/mutablelogic/go-llm"
 	httpclient "github.com/mutablelogic/go-llm/memory/httpclient"
 	schema "github.com/mutablelogic/go-llm/memory/schema"
 	server "github.com/mutablelogic/go-server"
@@ -38,6 +40,7 @@ type PositionCmd struct {
 	Lat      float64 `arg:"" name:"lat" help:"Latitude, from -90 to 90."`
 	Lon      float64 `arg:"" name:"lon" help:"Longitude, from -180 to 180."`
 	Timezone string  `name:"timezone" help:"Your time zone, such as Europe/Berlin, which is looked up from the coordinates when it isn't given, and can be."`
+	Session  string  `name:"session" help:"The session it's shared in, which is told when you're in another place."`
 }
 
 type DetailForgetCmd struct {
@@ -74,6 +77,13 @@ func (cmd *DetailSetCmd) Run(ctx server.Cmd) error {
 // Run sets the position, and prints the details
 func (cmd *PositionCmd) Run(ctx server.Cmd) error {
 	req := schema.PositionRequest{Lat: types.Ptr(cmd.Lat), Lon: types.Ptr(cmd.Lon), Timezone: cmd.Timezone}
+	if cmd.Session != "" {
+		session, err := uuid.Parse(cmd.Session)
+		if err != nil {
+			return llm.ErrBadParameter.Withf("session: %v", err)
+		}
+		req.Session = session
+	}
 	return withDetails(ctx, "memory.PositionCmd", func(ctx context.Context, client *httpclient.Client) (*schema.Details, error) {
 		return client.SetPosition(ctx, req)
 	})

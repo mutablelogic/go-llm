@@ -174,6 +174,11 @@ func (runner *RunServer) run(ctx server.Cmd, sessions session.Store) error {
 			return nil
 		})
 		runner.positions = new(positionLookup)
+
+		// The registry, once it's made, runs events, such as heartbeats
+		// which fire, and the person being in another place, which the
+		// memory, made before it, tells
+		var events atomic.Pointer[registry.Registry]
 		return runner.Memory.WithMemory(ctx, &runner.RunServer, memories, func(mem *memory.Memory) error {
 			// The heartbeats' schedules follow the person's time zone, as the
 			// memory has it
@@ -183,7 +188,6 @@ func (runner *RunServer) run(ctx server.Cmd, sessions session.Store) error {
 			// A heartbeat which fires is run by the registry, which is made
 			// once the heartbeats are, as it has their tools, in a session of
 			// its own
-			var events atomic.Pointer[registry.Registry]
 			build := eventBuilder(mem.Details)
 			run := func(runCtx context.Context, fire heartbeatschema.FireEvent) error {
 				r := events.Load()
@@ -217,7 +221,7 @@ func (runner *RunServer) run(ctx server.Cmd, sessions session.Store) error {
 					return runner.withWorkspace(ctx, b, mem, h, res, &events, build, store, connectorStore, creds, sessions, agents, outcomes)
 				}, heartbeat.WithBroadcaster(b), heartbeat.WithZone(zone), heartbeat.WithRun(run), heartbeat.WithSessions(sessionExists))
 			}, resource.WithBroadcaster(b), resource.WithSessions(sessionExists))
-		}, memory.WithBroadcaster(b), memory.WithLookup(runner.positions))
+		}, memory.WithBroadcaster(b), memory.WithLookup(runner.positions), memory.WithMoved(movedEvent(runEventWith(&events, ctx.Logger()), ctx.Logger())))
 	})
 }
 

@@ -66,6 +66,7 @@ export class LocationController {
                 lon: position.coords.longitude,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 source: 'browser',
+                session: view.session?.id,
             });
             console.debug('[location] set by the server in %d ms', Math.round(performance.now() - sent), details.location, details.timezone);
             this.shared(details);
