@@ -252,7 +252,8 @@ func Test_Clean(t *testing.T) {
 
 	// Nothing on its own is deleted before the retention, but content which
 	// no resource refers to is, and a resource whose session doesn't exist.
-	// Each session is checked once, however many resources it has.
+	// Each session is checked once, however many resources it has, and a
+	// session which is gone again before each of its resources is deleted.
 	checks := map[uuid.UUID]int{}
 	r.session = func(_ context.Context, id uuid.UUID) error {
 		checks[id]++
@@ -263,7 +264,7 @@ func Test_Clean(t *testing.T) {
 	}
 	*now = now.Add(schema.DefaultRetention - time.Minute)
 	r.Clean(ctx, nil)
-	assert.Equal(t, map[uuid.UUID]int{session: 1, gone: 1}, checks, "each session is checked once")
+	assert.Equal(t, map[uuid.UUID]int{session: 1, gone: 3}, checks, "each session is checked once, and a gone one before each delete")
 	list, err := store.List(ctx)
 	require.NoError(t, err)
 	assert.Len(t, list, 3)
@@ -285,6 +286,31 @@ func Test_Clean(t *testing.T) {
 	contents, err = store.Contents(ctx)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{kept.Hash, keptToo.Hash}, contents, "a resource in a session is kept")
+}
+
+func Test_CleanRecreatedSession(t *testing.T) {
+	// A session which is gone when the resources are listed, but created
+	// again, as an event's is, before they're deleted, keeps its resources
+	ctx := context.Background()
+	session := uuid.New()
+	r, _, store := newManager(t, session)
+	first, _, err := r.Create(ctx, schema.ResourceMeta{Session: &session}, strings.NewReader("first"))
+	require.NoError(t, err)
+	second, _, err := r.Create(ctx, schema.ResourceMeta{Session: &session}, strings.NewReader("second"))
+	require.NoError(t, err)
+	checks := 0
+	r.session = func(_ context.Context, id uuid.UUID) error {
+		checks++
+		if checks == 1 {
+			return llm.ErrNotFound
+		}
+		return nil
+	}
+	r.Clean(ctx, nil)
+	for _, resource := range []schema.Resource{first, second} {
+		_, err := store.Get(ctx, resource.Key())
+		assert.NoError(t, err, "the resource of a session created again is kept")
+	}
 }
 
 func Test_Run(t *testing.T) {
