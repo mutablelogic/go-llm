@@ -46,7 +46,7 @@ type updateOutput struct {
 func (*update) Name() string { return "update" }
 
 func (*update) Description() string {
-	return "Changes the description, or the secret, of one of this conversation's webhooks, and keeps its URL. Set the secret when the service gives one once the URL is registered, as Pidgeon does. From then, calls which aren't signed with it are refused. A secret can be replaced, but not removed."
+	return "Changes the description, or the secret, of one of this conversation's webhooks, and keeps its URL. Set the secret when the service gives one once the URL is registered, as AgentMail does. From then, calls which aren't signed with it are refused. A secret can be replaced, but not removed."
 }
 
 func (*update) InputSchema() *jsonschema.Schema {

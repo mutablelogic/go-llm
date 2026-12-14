@@ -19,6 +19,7 @@ import (
 	// Packages
 	test "github.com/mutablelogic/go-llm/registry/test"
 	httphandler "github.com/mutablelogic/go-llm/webhook/httphandler"
+	standard "github.com/mutablelogic/go-llm/webhook/protocol/standard"
 	registry "github.com/mutablelogic/go-llm/webhook/registry"
 	schema "github.com/mutablelogic/go-llm/webhook/schema"
 	store "github.com/mutablelogic/go-llm/webhook/store/sqlite"
@@ -163,6 +164,44 @@ func Test_HookMethods(t *testing.T) {
 		status, body := hook(t, server, method, created.Token, "", "", "")
 		assert.Equal(t, http.StatusAccepted, status, method+": "+string(body))
 	}
+}
+
+func Test_HookStandard(t *testing.T) {
+	server := newServer(t)
+	secret := "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+	p := standard.New()
+	var created schema.WebhookToken
+	require.Equal(t, http.StatusCreated, server.JSON(t, http.MethodPost, "webhook", schema.WebhookMeta{Session: uuid.New(), Description: "AgentMail", Type: "standard", Secret: secret}, &created))
+	call := func(body string, header http.Header) (*http.Response, []byte) {
+		req, err := http.NewRequest(http.MethodPost, server.URL+types.JoinPath(test.Prefix, httphandler.HookPath+"/"+created.Token), strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header = header
+		req.Header.Set("Content-Type", "application/json")
+		p.Sign(req.Header, []byte(body), secret)
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp, data
+	}
+
+	// A check of the URL, as MCP Events make, is answered with its
+	// challenge, as JSON, and isn't kept
+	resp, body := call(`{"type":"verification","challenge":"c123"}`, http.Header{"Webhook-Challenge": {"c123"}})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+	assert.JSONEq(t, `{"challenge":"c123"}`, string(body))
+
+	// An event, as AgentMail's webhooks send, with Svix's headers, is
+	// accepted, and kept, with its event, and delivery
+	resp, body = call(`{"type":"event","event_type":"message.received","event_id":"e1"}`, http.Header{"Svix-Id": {"msg_1"}})
+	require.Equal(t, http.StatusAccepted, resp.StatusCode, string(body))
+	var calls schema.CallList
+	require.Equal(t, http.StatusOK, server.JSON(t, http.MethodGet, fmt.Sprintf("webhook/call?webhook=%d", created.ID), nil, &calls))
+	require.Len(t, calls.Body, 1, "the check of the URL isn't kept")
+	assert.Equal(t, "message.received", calls.Body[0].Event)
+	assert.Equal(t, "e1", calls.Body[0].Delivery)
 }
 
 func Test_HookURLWithoutEndpoint(t *testing.T) {

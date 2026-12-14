@@ -106,13 +106,6 @@
   client_id_credential: PAGERDUTY_CLIENT_ID
   client_secret_credential: PAGERDUTY_CLIENT_SECRET
 
-# Pidgeon's sign-in registers clients itself, so it needs no credentials,
-# and is always offered
-- name: Pidgeon
-  description: Email inboxes for AI agents, which send, reply and wait for answers, with Pidgeon's own MCP server
-  url: https://pidgeon.ai/api/mcp
-  icon: pidgeon.svg
-
 # PostEverywhere's sign-in registers clients itself, so it needs no
 # credentials, and is always offered
 - name: PostEverywhere

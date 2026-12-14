@@ -5,6 +5,7 @@ package httphandler
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -299,7 +300,11 @@ func hookHandler(r *registry.Registry, router *httprouter.Router, documentation 
 			case err != nil:
 				httpresponse.Error(w, llm.HTTPErr(err))
 			case received.IsHandshake:
-				w.Header().Set(types.ContentTypeHeader, types.ContentTypeTextPlain)
+				contentType := types.ContentTypeTextPlain
+				if json.Valid(received.Handshake) {
+					contentType = types.ContentTypeJSON
+				}
+				w.Header().Set(types.ContentTypeHeader, contentType)
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write(received.Handshake)
 			case received.Duplicate:

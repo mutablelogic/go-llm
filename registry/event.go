@@ -219,7 +219,10 @@ func namespacesWithout(ctx context.Context) []string {
 
 // eventTools returns the tools, apart from those of the namespaces, by their
 // names, or patterns, where all the tools, "*", are the patterns of every
-// other namespace, such as "weatherapi:*", or no tools, when there are none
+// other namespace, such as "weatherapi:*", or no tools, when there are none.
+// A tool, or namespace, which isn't available, such as one whose key was
+// removed, or a connector's which isn't connected, is skipped, and logged,
+// as for a chat, so the event still runs.
 func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]string, error) {
 	result := []string{}
 	if len(tools) == 0 {
@@ -247,7 +250,18 @@ func (r *Registry) eventTools(ctx context.Context, tools, without []string) ([]s
 		}
 	}
 	slices.Sort(result)
-	return slices.Compact(result), nil
+	result = slices.Compact(result)
+
+	// Once they're each named once, as the toolkit rejects a tool named twice
+	if r.toolkit != nil && len(result) > 0 {
+		if _, skipped, err := r.toolkit.AvailableTools(ctx, result...); err != nil {
+			return nil, err
+		} else if len(skipped) > 0 {
+			r.log().WarnContext(ctx, "tools which aren't available are skipped", "tools", skipped)
+			result = slices.DeleteFunc(result, func(name string) bool { return slices.Contains(skipped, name) })
+		}
+	}
+	return result, nil
 }
 
 // eventSession returns the session of the event, which is created, when

@@ -100,6 +100,7 @@ type SeenResponse struct {
 type HookResponse struct {
 	Call      uint64 `json:"call,omitempty" help:"Serial number of the call, which was kept"`
 	Duplicate bool   `json:"duplicate,omitempty" help:"Whether it was a delivery which was sent again, which wasn't kept again"`
+	Challenge string `json:"challenge,omitempty" help:"The challenge of a handshake, which checks the URL, which is echoed"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////

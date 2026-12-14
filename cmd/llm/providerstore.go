@@ -52,6 +52,9 @@ const (
 	// providersFile is the name of the file which the server keeps the
 	// providers in, in the directory of the command's defaults
 	providersFile = "providers.json"
+
+	// sessionsFile is the name of the database of the sessions
+	sessionsFile = "sessions.db"
 )
 
 ///////////////////////////////////////////////////////////////////////////////

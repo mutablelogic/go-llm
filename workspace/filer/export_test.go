@@ -1,7 +1,7 @@
 package filer
 
 import (
-	filerschema "github.com/mutablelogic/go-filer/filer/schema"
+	filerschema "github.com/mutablelogic/go-filer/schema"
 )
 
 // DeletedURI returns the URI the deletion of the path is said with

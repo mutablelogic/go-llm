@@ -11,7 +11,7 @@ import (
 
 	// Packages
 	gofiler "github.com/mutablelogic/go-filer"
-	filerfs "github.com/mutablelogic/go-filer/filer/fs"
+	filerfs "github.com/mutablelogic/go-filer/backend/fs"
 	llm "github.com/mutablelogic/go-llm"
 	namespace "github.com/mutablelogic/go-llm/mcp/namespace"
 	workspace "github.com/mutablelogic/go-llm/workspace"
@@ -47,7 +47,10 @@ func Test_FilerNamespace(t *testing.T) {
 	select {
 	case <-changes:
 	case err := <-done:
+		// A backend which can't watch, such as on macOS without cgo, says
+		// so, but one which can mustn't
 		require.ErrorIs(t, err, llm.ErrNotImplemented)
+		require.False(t, canWatch, "the backend should watch here")
 		t.Skip("the backend doesn't watch here:", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the watch didn't start")
