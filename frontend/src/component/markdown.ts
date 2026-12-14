@@ -23,10 +23,12 @@ const geoLink = /^geo:(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:,[-\d.]+)?(?
 const mapEmbed = 'https://www.openstreetmap.org/export/embed.html?';
 
 // map is a map of a place, by the address of OpenStreetMap's embedded map,
-// and its title
+// the place's name, and the address of the place on OpenStreetMap, which
+// its caption links to, as the embedded map's pin can't be
 interface map {
     src: string;
-    title: string;
+    name: string;
+    view: string;
 }
 
 // maxMaps is the most maps a text has, so a list of places doesn't have a
@@ -70,7 +72,7 @@ marked.use({
                 const bbox = [at.lon - dlon, at.lat - dlat, at.lon + dlon, at.lat + dlat].map((v) => v.toFixed(5)).join(',');
                 const src = `${mapEmbed}bbox=${bbox}&layer=mapnik&marker=${at.lat},${at.lon}`;
                 if (!maps.some((m) => m.src === src)) {
-                    maps.push({ src, title: `A map of ${token.text}, from OpenStreetMap` });
+                    maps.push({ src, name: token.text, view });
                 }
                 return link;
             }
@@ -119,7 +121,7 @@ export function markdown(text: string, resolve?: (href: string) => string | unde
         } : undefined,
     });
     const found = maps;
-    return html`${unsafeHTML(DOMPurify.sanitize(rendered))}${found.length > 0 ? html`<div class="maps">${repeat(found, (m) => m.src, (m) => html`<iframe class="map" src=${m.src} title=${m.title} loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`)}</div>` : nothing}`;
+    return html`${unsafeHTML(DOMPurify.sanitize(rendered))}${found.length > 0 ? html`<div class="maps">${repeat(found, (m) => m.src, (m) => html`<figure class="map"><iframe src=${m.src} title=${`A map of ${m.name}, from OpenStreetMap`} loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe><figcaption><a href=${m.view} target="_blank" rel="noopener noreferrer">${m.name}</a></figcaption></figure>`)}</div>` : nothing}`;
 }
 
 // markdownStyles are the styles of the HTML which markdown returns, within
@@ -177,13 +179,23 @@ export const markdownStyles = css`
         margin: 0.75rem 0 0;
     }
 
-    .markdown iframe.map {
-        display: block;
+    .markdown figure.map {
         flex: 1 1 16rem;
         min-width: 0;
         max-width: 24rem;
+        margin: 0;
+    }
+
+    .markdown figure.map iframe {
+        display: block;
+        width: 100%;
         height: 12rem;
         border: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .markdown figure.map figcaption {
+        margin-top: 0.25rem;
+        font-size: 0.875rem;
     }
 
     .markdown code {
