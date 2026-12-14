@@ -14,7 +14,7 @@ import (
 	// Packages
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	gofiler "github.com/mutablelogic/go-filer"
-	filerfs "github.com/mutablelogic/go-filer/filer/fs"
+	filerfs "github.com/mutablelogic/go-filer/backend/fs"
 	namespace "github.com/mutablelogic/go-llm/mcp/namespace"
 	filer "github.com/mutablelogic/go-llm/workspace/filer"
 	schema "github.com/mutablelogic/go-llm/workspace/schema"

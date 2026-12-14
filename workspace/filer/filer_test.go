@@ -10,7 +10,7 @@ import (
 
 	// Packages
 	gofiler "github.com/mutablelogic/go-filer"
-	filerfs "github.com/mutablelogic/go-filer/filer/fs"
+	filerfs "github.com/mutablelogic/go-filer/backend/fs"
 	llm "github.com/mutablelogic/go-llm"
 	client "github.com/mutablelogic/go-llm/mcp/client"
 	workspace "github.com/mutablelogic/go-llm/workspace"
@@ -175,8 +175,10 @@ func Test_Watch(t *testing.T) {
 	case change := <-changes:
 		assert.Equal(t, schema.Change{Action: eventschema.ChangeUpdate}, change, "it's watching")
 	case err := <-done:
-		// A backend which can't watch, such as on macOS without cgo, says so
+		// A backend which can't watch, such as on macOS without cgo, says
+		// so, but one which can mustn't
 		require.ErrorIs(t, err, llm.ErrNotImplemented)
+		require.False(t, canWatch, "the backend should watch here")
 		t.Skip("the backend doesn't watch here:", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the watch didn't start")
