@@ -28,7 +28,7 @@ func Test_Update(t *testing.T) {
 		return string(data), err
 	}
 	create := func(session uuid.UUID) schema.WebhookToken {
-		w, err := s.registry.CreateWebhook(t.Context(), schema.WebhookMeta{Session: session, Description: "Pidgeon", Type: "pidgeon"})
+		w, err := s.registry.CreateWebhook(t.Context(), schema.WebhookMeta{Session: session, Description: "AgentMail", Type: "standard"})
 		require.NoError(t, err)
 		return w
 	}
@@ -44,7 +44,7 @@ func Test_Update(t *testing.T) {
 	text, err := call(ctx, "update", fmt.Sprintf(`{"webhook_id":%d,"secret":" whsec_1 "}`, a.ID), &updated)
 	require.NoError(t, err)
 	assert.True(t, updated.HasSecret)
-	assert.Equal(t, "Pidgeon", updated.Description)
+	assert.Equal(t, "AgentMail", updated.Description)
 	assert.Contains(t, updated.Note, "signed with its secret")
 	assert.NotContains(t, text, "whsec_1")
 	assert.NotContains(t, log.String(), "whsec_1")

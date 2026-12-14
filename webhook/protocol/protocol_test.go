@@ -12,8 +12,8 @@ import (
 )
 
 func Test_Protocol_New(t *testing.T) {
-	assert.Equal(t, []string{"generic", "github", "pidgeon"}, protocol.Names())
-	for name, want := range map[string]string{"": "generic", " GitHub ": "github", "pidgeon": "pidgeon"} {
+	assert.Equal(t, []string{"generic", "github", "standard"}, protocol.Names())
+	for name, want := range map[string]string{"": "generic", " GitHub ": "github", "standard": "standard"} {
 		p, err := protocol.New(name)
 		require.NoError(t, err)
 		assert.Equal(t, want, p.Name())
