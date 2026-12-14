@@ -1,8 +1,10 @@
-// The Conversations module: the chats, their resources, dictation, and the
+// The Conversations module: the chats, their resources, dictation, sharing
+// where the person is, and the
 // outcomes of their events, such as heartbeats which fired
 
 import { ChatController } from '../controller/chat';
 import { DictationController } from '../controller/dictation';
+import { LocationController } from '../controller/location';
 import { OutcomesController } from '../controller/outcomes';
 import { ResourcesController } from '../controller/resources';
 import { ChatPage } from '../page/chat-page';
@@ -45,6 +47,10 @@ export function chatModule(app: App): ChatModule {
     // Dictation of a message, into the chat's box, when the browser
     // recognises speech
     const dictation = new DictationController(page.querySelector('llm-chat-view'), app.notifications);
+
+    // Where the person is, shared from the browser, which sets their
+    // location, and time zone
+    new LocationController(page.querySelector('llm-chat-view'), app.notifications);
 
     // The outcomes of the events of the chat which is open, such as
     // heartbeats which fired, in a panel, which the Conversation menu's

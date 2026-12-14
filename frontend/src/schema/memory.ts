@@ -16,6 +16,13 @@ export interface Position {
     lon: number;
 }
 
+// PositionRequest is where the person is, which sets their location, and
+// time zone, unless they declined to say them
+export interface PositionRequest extends Position {
+    timezone?: string;  // By its IANA name, such as Europe/Berlin
+    source?: string;    // Where it came from, such as browser
+}
+
 // Details are the details which are known, or declined
 export interface Details {
     name?: Detail;

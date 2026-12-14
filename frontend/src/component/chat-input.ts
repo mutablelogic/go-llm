@@ -20,6 +20,7 @@ import Add16 from '@carbon/icons/es/add/16.js';
 import Close16 from '@carbon/icons/es/close/16.js';
 import { hasFiles } from './resource-panel';
 import { DictateButton } from './dictate-button';
+import './location-button';
 import { resourceName, type Resource } from '../schema/resource';
 
 // Carbon components
@@ -75,6 +76,14 @@ export class ChatInput extends LitElement {
 
     @property({ type: Boolean })
     listening = false;
+
+    // Whether where the person is can be shared, as the browser can find it,
+    // and whether it's being found, which the location controller sets
+    @property({ type: Boolean })
+    location = false;
+
+    @property({ type: Boolean })
+    locating = false;
 
     // Where the text which is being dictated starts in the box, and how
     // long the words which are still being recognised are, which are
@@ -225,6 +234,7 @@ export class ChatInput extends LitElement {
                 </cds-icon-button>
                 <textarea rows="1" aria-label="Message" placeholder=${this.placeholder} ?disabled=${this.disabled}
                     @input=${this.handleInput} @keydown=${this.handleKeydown} @paste=${this.handlePaste}></textarea>
+                ${this.location ? html`<llm-location-button ?locating=${this.locating} ?disabled=${this.disabled}></llm-location-button>` : nothing}
                 ${this.dictation ? html`<llm-dictate-button ?listening=${this.listening} ?disabled=${this.disabled}></llm-dictate-button>` : nothing}
                 <cds-button kind="primary" size="md" ?disabled=${this.disabled || this.busy || this.uploading > 0} @click=${this.send}>
                     Send ${iconLoader(Send16, { slot: 'icon' })}

@@ -193,6 +193,14 @@ export class ChatView extends LitElement {
     @property({ type: Boolean })
     listening = false;
 
+    // Whether where the person is can be shared, as the browser can find it,
+    // and whether it's being found, which the location controller sets
+    @property({ type: Boolean })
+    location = false;
+
+    @property({ type: Boolean })
+    locating = false;
+
     // Whether the conversation follows its end, as it grows, which it does
     // until it's scrolled up to read, and again once it's scrolled back down,
     // or a message is added, by the person, or the assistant
@@ -528,7 +536,7 @@ export class ChatView extends LitElement {
         return html`
             <div class="conversation" @scroll=${this.handleScroll}>${this.renderConversation()}</div>
             <llm-chat-input ?disabled=${this.messages === undefined} ?busy=${this.question !== undefined} .attachments=${this.attachments} .uploading=${this.uploading}
-                ?dictation=${this.dictation} ?listening=${this.listening}
+                ?dictation=${this.dictation} ?listening=${this.listening} ?location=${this.location} ?locating=${this.locating}
                 @llm-chat-send=${(e: CustomEvent<string>) => this.dispatchEvent(new CustomEvent(ChatView.eventSend, { detail: e.detail }))}
                 @llm-chat-typing=${() => this.dispatchEvent(new CustomEvent(ChatView.eventTyping))}
                 @llm-chat-attach=${() => this.dispatchEvent(new CustomEvent(ChatView.eventAttach))}

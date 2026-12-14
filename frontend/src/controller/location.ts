@@ -1,0 +1,105 @@
+// The location controller, which shares where the person is, from the
+// browser, when they choose the chat box's location button. The browser asks
+// them, the first time, whether the page may know where they are. The server
+// keeps the coordinates rounded to about a kilometre, names the place there,
+// and sets their time zone to the browser's, unless they declined to say
+// them. The button isn't shown when the browser can't find where they are,
+// such as on a page which isn't secure.
+
+import { ChatView } from '../component/chat-view';
+import { LocationButton } from '../component/location-button';
+import { setPosition } from '../api/memory';
+import type { Details } from '../schema/memory';
+import type { NotificationController } from '@mutablelogic/go-server/notification';
+
+// options are how the browser finds where the person is: roughly, as the
+// server rounds it to about a kilometre, which saves the battery, from a
+// position found in the last few minutes, when there is one
+const options: PositionOptions = {
+    enableHighAccuracy: false,
+    timeout: 20_000,
+    maximumAge: 5 * 60_000,
+};
+
+// errors are what's said when the browser can't find where the person is, by
+// its error's code
+const errors: Record<number, string> = {
+    1: "The page isn't allowed to know where you are: allow it in the browser's settings for this page, to share your location",
+    2: "The browser couldn't find where you are",
+    3: "The browser took too long to find where you are",
+};
+
+export class LocationController {
+    private readonly view: ChatView | null;
+    private readonly notifications: NotificationController;
+
+    constructor(view: ChatView | null, notifications: NotificationController) {
+        this.view = view;
+        this.notifications = notifications;
+        if (!view || !supported()) {
+            return;
+        }
+        view.location = true;
+        view.addEventListener(LocationButton.eventShare, () => void this.share());
+    }
+
+    // share finds where the person is, and sets their location, and time
+    // zone, from it, and says what they're set to, or why they weren't
+    async share() {
+        const view = this.view;
+        if (!view || view.locating) {
+            return;
+        }
+        view.locating = true;
+        try {
+            const position = await currentPosition();
+            const details = await setPosition({
+                lat: position.coords.latitude,
+                lon: position.coords.longitude,
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                source: 'browser',
+            });
+            this.shared(details);
+        } catch (error) {
+            const code = (error as GeolocationPositionError | undefined)?.code;
+            if (typeof code === 'number' && errors[code]) {
+                this.notifications.error("Your location couldn't be shared", errors[code]);
+            } else {
+                this.notifications.error("Your location couldn't be shared", error);
+            }
+        } finally {
+            view.locating = false;
+        }
+    }
+
+    // shared says what the person's location, and time zone, were set to, or
+    // that the location wasn't, as they declined to say it
+    private shared(details: Details) {
+        const location = details.location;
+        if (!location || location.declined) {
+            this.notifications.push({
+                kind: 'info',
+                title: "Your location wasn't shared",
+                subtitle: "You chose not to say where you are. Tell the assistant, if you'd like it to know.",
+            });
+            return;
+        }
+        const zone = details.timezone && !details.timezone.declined ? details.timezone.value : undefined;
+        this.notifications.push({
+            kind: 'success',
+            title: 'Your location is shared',
+            subtitle: zone ? `${location.value} · ${zone}` : location.value ?? '',
+        });
+    }
+}
+
+// supported returns whether the browser can find where the person is, which
+// needs a page which is secure, such as one served over HTTPS, or locally
+function supported(): boolean {
+    return window.isSecureContext && 'geolocation' in navigator;
+}
+
+// currentPosition returns where the browser finds the person is, or its error
+function currentPosition(): Promise<GeolocationPosition> {
+    return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+}
