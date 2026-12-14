@@ -1,6 +1,6 @@
-//go:build !client
-
-package main
+// Package file is a store of the registry's sessions in a directory, of a
+// file of each session, with its messages, as JSON
+package file
 
 import (
 	"context"
@@ -17,26 +17,26 @@ import (
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
-	registry "github.com/mutablelogic/go-llm/registry"
 	schema "github.com/mutablelogic/go-llm/registry/schema"
+	session "github.com/mutablelogic/go-llm/session"
 	eventschema "github.com/mutablelogic/go-server/broadcaster/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// sessionStore is a store of the registry's sessions in a directory, as a
+// Store is a store of the registry's sessions in a directory, as a
 // file of each session, with its messages, as JSON, named by its identifier,
 // such as session-3b241101-e2bb-4255-8caf-4136c566a962.json, so they're kept
 // when the server restarts, and a change to a session writes only its file.
 // A file is written to a temporary file, which is renamed to it, so it's
 // never written partly. It's safe to use concurrently.
-type sessionStore struct {
+type Store struct {
 	mu  sync.Mutex
 	dir string
 }
 
-var _ registry.SessionStore = (*sessionStore)(nil)
+var _ session.Store = (*Store)(nil)
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -45,24 +45,20 @@ const (
 	// sessionPrefix and sessionSuffix are of the name of a session's file
 	sessionPrefix = "session-"
 	sessionSuffix = ".json"
-
-	// sessionsKey is the key of the defaults which the sessions were kept in,
-	// which they're moved from to files
-	sessionsKey = "llm.sessions"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-// newSessionStore returns a store of the registry's sessions in the
-// directory, which is created, when it doesn't exist
-func newSessionStore(dir string) (*sessionStore, error) {
+// New returns a store of the registry's sessions in the directory, which is
+// created, when it doesn't exist
+func New(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, llm.ErrBadParameter.With("missing directory")
 	} else if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &sessionStore{dir: dir}, nil
+	return &Store{dir: dir}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -72,7 +68,7 @@ func newSessionStore(dir string) (*sessionStore, error) {
 // identifier, or a new one, which is a random UUID, when it's the nil UUID,
 // and a serial of one, and returns it. Returns ErrConflict when there's a
 // session with the identifier.
-func (s *sessionStore) Create(_ context.Context, id uuid.UUID, meta schema.SessionMeta) (schema.Session, error) {
+func (s *Store) Create(_ context.Context, id uuid.UUID, meta schema.SessionMeta) (schema.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if id == uuid.Nil() {
@@ -80,7 +76,7 @@ func (s *sessionStore) Create(_ context.Context, id uuid.UUID, meta schema.Sessi
 	}
 	now := time.Now().UTC()
 	session := schema.Session{ID: id, Serial: 1, Created: now, Modified: now, SessionMeta: meta}
-	if _, err := os.Stat(s.path(session.ID)); err == nil {
+	if _, err := os.Stat(s.Path(session.ID)); err == nil {
 		return schema.Session{}, llm.ErrConflict.Withf("session %q exists", session.ID)
 	}
 	if err := s.write(session); err != nil {
@@ -91,7 +87,7 @@ func (s *sessionStore) Create(_ context.Context, id uuid.UUID, meta schema.Sessi
 
 // Get returns the session with the identifier, with its messages. Returns
 // ErrNotFound when there's none.
-func (s *sessionStore) Get(_ context.Context, id uuid.UUID) (schema.Session, error) {
+func (s *Store) Get(_ context.Context, id uuid.UUID) (schema.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.read(id)
@@ -101,8 +97,8 @@ func (s *sessionStore) Get(_ context.Context, id uuid.UUID) (schema.Session, err
 // ErrNotFound when there's none, without reading its file, which, as it's
 // replaced by a rename, needs no lock, so it's cheap however long the
 // session is, and isn't held up by what's read or written
-func (s *sessionStore) Exists(_ context.Context, id uuid.UUID) error {
-	info, err := os.Stat(s.path(id))
+func (s *Store) Exists(_ context.Context, id uuid.UUID) error {
+	info, err := os.Stat(s.Path(id))
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
 		return llm.ErrNotFound.Withf("session %q", id)
 	}
@@ -112,7 +108,7 @@ func (s *sessionStore) Exists(_ context.Context, id uuid.UUID) error {
 // List returns the sessions, without their messages, most recently modified
 // first, from the request's offset, and at most its limit of them, and how
 // many there are. A file which can't be read as a session is skipped.
-func (s *sessionStore) List(_ context.Context, req schema.SessionListRequest) (schema.SessionList, error) {
+func (s *Store) List(_ context.Context, req schema.SessionListRequest) (schema.SessionList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
@@ -150,7 +146,7 @@ func (s *sessionStore) List(_ context.Context, req schema.SessionListRequest) (s
 // session's, and returns it, with its serial one more, and when it was
 // modified, keeping when it was created. Returns ErrNotFound when there's
 // none, and ErrConflict when its serial isn't the session's.
-func (s *sessionStore) Put(_ context.Context, session schema.Session) (schema.Session, error) {
+func (s *Store) Put(_ context.Context, session schema.Session) (schema.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, err := s.read(session.ID)
@@ -171,7 +167,7 @@ func (s *sessionStore) Put(_ context.Context, session schema.Session) (schema.Se
 // Delete deletes the session with the identifier, when the serial is its
 // serial, or does nothing when there's none. Returns ErrConflict when the
 // serial isn't its serial.
-func (s *sessionStore) Delete(_ context.Context, id uuid.UUID, serial uint64) error {
+func (s *Store) Delete(_ context.Context, id uuid.UUID, serial uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, err := s.read(id)
@@ -182,12 +178,12 @@ func (s *sessionStore) Delete(_ context.Context, id uuid.UUID, serial uint64) er
 	} else if existing.Serial != serial {
 		return llm.ErrConflict.Withf("session %q is at serial %d, not %d", id, existing.Serial, serial)
 	}
-	return os.Remove(s.path(id))
+	return os.Remove(s.Path(id))
 }
 
 // Watch sends no events, as only the server changes the sessions, until the
 // context is cancelled, when the returned channel is sent nil
-func (s *sessionStore) Watch(ctx context.Context, ch chan<- eventschema.Change) (<-chan error, error) {
+func (s *Store) Watch(ctx context.Context, ch chan<- eventschema.Change) (<-chan error, error) {
 	if ch == nil {
 		return nil, llm.ErrBadParameter.With("missing channel")
 	}
@@ -202,16 +198,17 @@ func (s *sessionStore) Watch(ctx context.Context, ch chan<- eventschema.Change) 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// path returns the path of the file of the session with the identifier
-func (s *sessionStore) path(id uuid.UUID) string {
+// Path returns the path of the file of the session with the identifier,
+// which may not exist
+func (s *Store) Path(id uuid.UUID) string {
 	return filepath.Join(s.dir, sessionPrefix+id.String()+sessionSuffix)
 }
 
 // read returns the session with the identifier, from its file, which is the
 // caller's to change, or ErrNotFound when there's none. The caller holds the
 // lock.
-func (s *sessionStore) read(id uuid.UUID) (schema.Session, error) {
-	data, err := os.ReadFile(s.path(id))
+func (s *Store) read(id uuid.UUID) (schema.Session, error) {
+	data, err := os.ReadFile(s.Path(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return schema.Session{}, llm.ErrNotFound.Withf("session %q", id)
 	} else if err != nil {
@@ -227,7 +224,7 @@ func (s *sessionStore) read(id uuid.UUID) (schema.Session, error) {
 // write writes the session to its file, by writing a temporary file, which
 // only the user can read, and renaming it to the session's, so the file is
 // never written partly. The caller holds the lock.
-func (s *sessionStore) write(session schema.Session) error {
+func (s *Store) write(session schema.Session) error {
 	data, err := json.MarshalIndent(session, "", "  ")
 	if err != nil {
 		return err
@@ -246,35 +243,7 @@ func (s *sessionStore) write(session schema.Session) error {
 	} else if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), s.path(session.ID))
-}
-
-// migrate moves the sessions which the defaults have, as they were kept
-// before they were kept in files, to files, which aren't replaced, when
-// they exist, and removes them from the defaults
-func (s *sessionStore) migrate(d defaults) error {
-	value := d.Get(sessionsKey)
-	if value == nil {
-		return nil
-	}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	var list []schema.Session
-	if err := json.Unmarshal(data, &list); err != nil {
-		return llm.ErrInternalServerError.Withf("%s: %v", sessionsKey, err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, session := range list {
-		if _, err := os.Stat(s.path(session.ID)); err == nil {
-			continue
-		} else if err := s.write(session); err != nil {
-			return err
-		}
-	}
-	return d.Set(sessionsKey, nil)
+	return os.Rename(f.Name(), s.Path(session.ID))
 }
 
 ///////////////////////////////////////////////////////////////////////////////

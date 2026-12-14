@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 	registryschema "github.com/mutablelogic/go-llm/registry/schema"
 	resource "github.com/mutablelogic/go-llm/resource"
 	resourcecmd "github.com/mutablelogic/go-llm/resource/cmd"
+	sessionstore "github.com/mutablelogic/go-llm/session/sqlite"
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	toolkitcmd "github.com/mutablelogic/go-llm/toolkit/cmd"
 	llmtools "github.com/mutablelogic/go-llm/toolkit/llm"
@@ -103,6 +105,7 @@ func (runner *RunServer) Run(ctx server.Cmd) error {
 	if err != nil {
 		return err
 	}
+	defer sessions.Close()
 	agents, err := newServerAgentStore(ctx)
 	if err != nil {
 		return err
@@ -205,7 +208,7 @@ func (runner *RunServer) Run(ctx server.Cmd) error {
 // withWorkspace runs the server, with the registry of workspaces, whose
 // changes are published to the broadcaster, which the toolkit has, so the
 // namespaces which are workspaces, such as MCP connectors', are in it
-func (runner *RunServer) withWorkspace(ctx server.Cmd, b *broadcaster.Broadcaster, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, connectorStore *connectorStore, creds credential.CredentialProvider, sessions *sessionStore, agents *agentStore, outcomes *eventStore) error {
+func (runner *RunServer) withWorkspace(ctx server.Cmd, b *broadcaster.Broadcaster, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, connectorStore *connectorStore, creds credential.CredentialProvider, sessions *sessionstore.Store, agents *agentStore, outcomes *eventStore) error {
 	return runner.Workspace.WithWorkspaces(ctx, &runner.RunServer, func(workspaces *workspace.Registry) error {
 		return runner.withToolkit(ctx, b, workspaces, mem, h, res, events, build, store, connectorStore, creds, sessions, agents, outcomes)
 	}, workspace.WithBroadcaster(b), workspace.WithTracer(ctx.Tracer()))
@@ -215,7 +218,7 @@ func (runner *RunServer) withWorkspace(ctx server.Cmd, b *broadcaster.Broadcaste
 // the heartbeats, as well as the tools whose credentials are set, and a
 // registry, with the stores, which runs the heartbeats which fire, once
 // it's set to, and fires them
-func (runner *RunServer) withToolkit(ctx server.Cmd, b *broadcaster.Broadcaster, workspaces *workspace.Registry, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, connectorStore *connectorStore, creds credential.CredentialProvider, sessions *sessionStore, agents *agentStore, outcomes *eventStore) error {
+func (runner *RunServer) withToolkit(ctx server.Cmd, b *broadcaster.Broadcaster, workspaces *workspace.Registry, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, connectorStore *connectorStore, creds credential.CredentialProvider, sessions *sessionstore.Store, agents *agentStore, outcomes *eventStore) error {
 	return runner.Toolkit.WithToolkit(ctx, &runner.RunServer, func(tools *toolkit.Toolkit) error {
 		// The memory, whose system prompt has what's remembered, and whose
 		// tools remember it, and which, when a model can call them, has it
@@ -343,7 +346,7 @@ func runAgentTool(events *atomic.Pointer[registry.Registry]) func(context.Contex
 // and the toolkit, and runs the toolkit's namespaces, such as the heartbeats
 // which fire, and the messaging's chats, the resources' cleaning, the
 // connectors, the workspaces, and the broadcaster, until any stops
-func (runner *RunServer) withRegistry(ctx server.Cmd, b *broadcaster.Broadcaster, workspaces *workspace.Registry, files *filer.Server, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, connectors *mcpregistry.Registry, tools *toolkit.Toolkit, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, sessions *sessionStore, agents *agentStore, outcomes *eventStore, replies registry.ReplyFunc, creds credential.CredentialProvider) error {
+func (runner *RunServer) withRegistry(ctx server.Cmd, b *broadcaster.Broadcaster, workspaces *workspace.Registry, files *filer.Server, mem *memory.Memory, h *heartbeat.Heartbeats, res *resource.Manager, connectors *mcpregistry.Registry, tools *toolkit.Toolkit, events *atomic.Pointer[registry.Registry], build registry.EventBuilder, store registry.ProviderStore, sessions *sessionstore.Store, agents *agentStore, outcomes *eventStore, replies registry.ReplyFunc, creds credential.CredentialProvider) error {
 	return runner.Registry.WithRegistry(ctx, &runner.RunServer, func(r *registry.Registry) error {
 		// The example agents, as they are, before the server starts
 		createAgents(ctx, r)
@@ -435,19 +438,21 @@ func newServerProviderStore(ctx server.Cmd) (registry.ProviderStore, error) {
 	return newProviderStore(file)
 }
 
-// newServerSessionStore returns the store of the sessions, in files in the
-// directory of the command's defaults, rather than in the defaults, which a
-// client writes too, with the sessions which the defaults have moved to it
-func newServerSessionStore(ctx server.Cmd) (*sessionStore, error) {
+// newServerSessionStore returns the store of the sessions, in a database in
+// the directory of the command's defaults, with the sessions which the
+// defaults, and files, had, moved to it
+func newServerSessionStore(ctx server.Cmd) (*sessionstore.Store, error) {
 	dir, err := serverDir(ctx)
 	if err != nil {
 		return nil, err
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
-	store, err := newSessionStore(dir)
+	store, err := sessionstore.New(ctx.Context(), filepath.Join(dir, sessionsFile), sessionstore.WithTracer(ctx.Tracer()))
 	if err != nil {
 		return nil, err
-	} else if err := store.migrate(ctx); err != nil {
-		return nil, err
+	} else if err := migrateSessions(ctx.Context(), ctx.Logger(), ctx, dir, store); err != nil {
+		return nil, errors.Join(err, store.Close())
 	}
 	return store, nil
 }

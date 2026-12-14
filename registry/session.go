@@ -15,6 +15,7 @@ import (
 	llm "github.com/mutablelogic/go-llm"
 	providerschema "github.com/mutablelogic/go-llm/provider/schema"
 	schema "github.com/mutablelogic/go-llm/registry/schema"
+	session "github.com/mutablelogic/go-llm/session"
 	eventschema "github.com/mutablelogic/go-server/broadcaster/schema"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -23,47 +24,10 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// SessionStore has sessions, each with its identifier and serial, which the
-// store sets, and changes each time the session is stored, so a change is
-// made to the session as it was last seen, rather than a newer one, such as
-// when two replies are added to it at once
-type SessionStore interface {
-	// Create creates a session with the identifier, or a new one, when it's
-	// the nil UUID, with the settings, and no messages, and returns it, with
-	// its identifier, serial, and when it was created. Returns ErrConflict
-	// when there's a session with the identifier.
-	Create(ctx context.Context, id uuid.UUID, meta schema.SessionMeta) (schema.Session, error)
-
-	// Get returns the session with the identifier, with its messages.
-	// Returns ErrNotFound when there's none.
-	Get(ctx context.Context, id uuid.UUID) (schema.Session, error)
-
-	// List returns the sessions, without their messages, most recently
-	// modified first, from the request's offset, and at most its limit of
-	// them, and how many there are
-	List(context.Context, schema.SessionListRequest) (schema.SessionList, error)
-
-	// Put replaces the session with its identifier, when its serial is that
-	// session's, and returns it, with its new serial, and when it was
-	// modified. Returns ErrNotFound when there's none, and ErrConflict when
-	// its serial isn't the session's, as it was changed since it was seen.
-	Put(context.Context, schema.Session) (schema.Session, error)
-
-	// Delete deletes the session with the identifier, when the serial is its
-	// serial, or does nothing when there's none. Returns ErrConflict when the
-	// serial isn't its serial, as it was changed since it was seen.
-	Delete(ctx context.Context, id uuid.UUID, serial uint64) error
-
-	// Watch sends the store's events to the channel, when its sessions are
-	// changed by others, such as other servers, from when it returns, until
-	// the context is cancelled, as the registry's Watch does: the table is
-	// SessionTable, the row the session's identifier, and when it was
-	// created or updated, the data is its serial, as a SessionEvent. It
-	// returns a channel which is sent nil, or an error when the store stops,
-	// once the watch has ended. A store which isn't changed by others, such
-	// as files which only its server writes, sends no events.
-	Watch(context.Context, chan<- eventschema.Change) (<-chan error, error)
-}
+// SessionStore is the store of the sessions
+//
+// Deprecated: use session.Store
+type SessionStore = session.Store
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
