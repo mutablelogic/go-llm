@@ -29,7 +29,8 @@ var _ memory.Lookup = (*positionLookup)(nil)
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
-// The namespaces which name places, and which find time zones, the first
+// The namespaces which name places, and find them, and which find time
+// zones, the first
 // which the toolkit has, and can, being used
 var (
 	placeNamespaces    = []string{geo.Name}
@@ -49,6 +50,18 @@ func (l *positionLookup) PlaceAt(ctx context.Context, lat, lon float64) (string,
 	})
 }
 
+// PositionOf returns the coordinates of the place, from the first namespace
+// which can find them
+func (l *positionLookup) PositionOf(ctx context.Context, place string) (float64, float64, error) {
+	position, err := lookupWith(l, placeNamespaces, func(ns interface {
+		PositionOf(context.Context, string) (float64, float64, error)
+	}) ([2]float64, error) {
+		lat, lon, err := ns.PositionOf(ctx, place)
+		return [2]float64{lat, lon}, err
+	})
+	return position[0], position[1], err
+}
+
 // TimezoneAt returns the time zone at the coordinates, from the first
 // namespace which can find it
 func (l *positionLookup) TimezoneAt(ctx context.Context, lat, lon float64) (string, error) {
@@ -65,10 +78,11 @@ func (l *positionLookup) TimezoneAt(ctx context.Context, lat, lon float64) (stri
 // lookupWith returns the first answer of the namespaces, which the toolkit
 // has, and which are a T, or the last error, or ErrNotImplemented, when
 // there's none which can answer
-func lookupWith[T any](l *positionLookup, names []string, fn func(T) (string, error)) (string, error) {
+func lookupWith[T, R any](l *positionLookup, names []string, fn func(T) (R, error)) (R, error) {
+	var none R
 	tools := l.tools.Load()
 	if tools == nil {
-		return "", llm.ErrNotImplemented.With("the toolkit isn't ready")
+		return none, llm.ErrNotImplemented.With("the toolkit isn't ready")
 	}
 	var err error = llm.ErrNotImplemented.With("nothing can look it up")
 	for _, name := range names {
@@ -86,5 +100,5 @@ func lookupWith[T any](l *positionLookup, names []string, fn func(T) (string, er
 		}
 		err = lookupErr
 	}
-	return "", err
+	return none, err
 }

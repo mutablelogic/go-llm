@@ -36,6 +36,9 @@ func (n placeNamespace) Watch(ctx context.Context, ch chan<- eventschema.Change)
 func (n placeNamespace) PlaceAt(context.Context, float64, float64) (string, error) {
 	return n.place, n.err
 }
+func (n placeNamespace) PositionOf(context.Context, string) (float64, float64, error) {
+	return 38.72, -9.14, n.err
+}
 
 func Test_PositionLookup(t *testing.T) {
 	ctx := t.Context()
@@ -58,6 +61,9 @@ func Test_PositionLookup(t *testing.T) {
 	place, err := l.PlaceAt(ctx, 0, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "Mitte, Berlin, Germany", place)
+	lat, lon, err := l.PositionOf(ctx, "Lisbon")
+	require.NoError(t, err)
+	assert.Equal(t, [2]float64{38.72, -9.14}, [2]float64{lat, lon})
 
 	// Its error, when it fails
 	ns.err = errors.New("down")

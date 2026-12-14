@@ -71,6 +71,10 @@ func (lookup) TimezoneAt(context.Context, float64, float64) (string, error) {
 	return "Europe/Berlin", nil
 }
 
+func (lookup) PositionOf(context.Context, string) (float64, float64, error) {
+	return 52.52, 13.405, nil
+}
+
 func Test_Position(t *testing.T) {
 	m, err := memory.New(t.Context(), memory.NewStore(), memory.WithLookup(lookup{}))
 	require.NoError(t, err)

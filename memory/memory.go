@@ -123,7 +123,10 @@ func (m *Memory) Details() schema.Details {
 
 // SetDetail sets the detail of the field, which is its value, or that it's
 // declined, or forgets it, when it's nil, so it isn't known, in the store,
-// publishes the change, when it changed, and returns the details. Returns
+// publishes the change, when it changed, and returns the details. A
+// location, without coordinates, has those of its place, and its time zone
+// is set, when the person's isn't known, when the memory's lookup can find
+// them, and keeps those it has, when it's the location which is known. Returns
 // ErrBadParameter when the field, or the detail, isn't valid, and the
 // store's errors, when the details aren't changed.
 func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *schema.Detail) (_ schema.Details, err error) {
@@ -133,9 +136,16 @@ func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *sche
 	)
 	defer func() { endSpan(err) }()
 
+	// A location which is said, rather than shared, has the coordinates of
+	// its place, and its time zone, when the person's isn't known
+	var zone string
 	if detail != nil {
 		detail = types.Ptr(*detail)
 		detail.Modified = m.modified()
+		if field == schema.FieldLocation && !detail.Declined && detail.Position == nil {
+			located, found := m.locate(ctx, *detail)
+			detail, zone = &located, found
+		}
 	}
 
 	m.mu.Lock()
@@ -143,7 +153,15 @@ func (m *Memory) SetDetail(ctx context.Context, field schema.Field, detail *sche
 	details := clone(m.details)
 	if err := details.Set(field, detail); err != nil {
 		return schema.Details{}, err
-	} else if err := m.commit(ctx, details, "", field); err != nil {
+	}
+	fields := []schema.Field{field}
+	if zone != "" && details.Get(schema.FieldTimezone) == nil {
+		if err := details.Set(schema.FieldTimezone, &schema.Detail{Value: zone, Modified: detail.Modified}); err != nil {
+			return schema.Details{}, err
+		}
+		fields = append(fields, schema.FieldTimezone)
+	}
+	if err := m.commit(ctx, details, "", fields...); err != nil {
 		return schema.Details{}, err
 	}
 	return clone(details), nil

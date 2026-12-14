@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
+	llm "github.com/mutablelogic/go-llm"
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	geo "github.com/mutablelogic/go-llm/toolkit/geo"
 	assert "github.com/stretchr/testify/assert"
@@ -65,4 +67,31 @@ func TestPlaceAt(t *testing.T) {
 		assert.Equal(t, want, place)
 		assert.Equal(t, "14", zoom)
 	}
+}
+
+func TestPositionOf(t *testing.T) {
+	// The best known place's coordinates, or none
+	var query url.Values
+	response := `[{"lat":"38.7077507","lon":"-9.1365919","name":"Lisbon"}]`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(response))
+	}))
+	defer server.Close()
+	ns, err := geo.New(server.URL, client.OptRateLimit(0))
+	require.NoError(t, err)
+	positionOf := ns.(interface {
+		PositionOf(context.Context, string) (float64, float64, error)
+	}).PositionOf
+	lat, lon, err := positionOf(t.Context(), "Lisbon")
+	require.NoError(t, err)
+	assert.Equal(t, 38.7077507, lat)
+	assert.Equal(t, -9.1365919, lon)
+	assert.Equal(t, "Lisbon", query.Get("q"))
+	assert.Equal(t, "1", query.Get("limit"))
+
+	response = `[]`
+	_, _, err = positionOf(t.Context(), "Nowhere")
+	assert.ErrorIs(t, err, llm.ErrNotFound)
 }

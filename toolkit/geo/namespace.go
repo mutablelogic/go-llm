@@ -111,3 +111,15 @@ func (n namespace) PlaceAt(ctx context.Context, lat, lon float64) (string, error
 	}
 	return strings.Join(parts, ", "), nil
 }
+
+// PositionOf returns the coordinates of the place, such as Lisbon, the best
+// known, when there's more than one, or ErrNotFound, when there's none
+func (n namespace) PositionOf(ctx context.Context, place string) (float64, float64, error) {
+	places, err := n.client.Search(ctx, &httpclient.SearchRequest{Query: place, Limit: 1})
+	if err != nil {
+		return 0, 0, err
+	} else if len(places) == 0 {
+		return 0, 0, llm.ErrNotFound.Withf("no place is called %q", place)
+	}
+	return float64(places[0].Lat), float64(places[0].Lon), nil
+}

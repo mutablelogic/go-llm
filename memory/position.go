@@ -23,6 +23,11 @@ type Lookup interface {
 	// TimezoneAt returns the time zone at the coordinates, by its IANA name,
 	// such as Europe/Berlin, or an error, such as when nothing can find it
 	TimezoneAt(ctx context.Context, lat, lon float64) (string, error)
+
+	// PositionOf returns the coordinates of the place, such as Lisbon, the
+	// best known, when there's more than one, or an error, such as when
+	// nothing can find it
+	PositionOf(ctx context.Context, place string) (lat, lon float64, err error)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -97,6 +102,44 @@ func (m *Memory) SetPosition(ctx context.Context, req schema.PositionRequest) (_
 		return schema.Details{}, err
 	}
 	return clone(m.details), nil
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// locate returns the location, which is said, rather than shared, with the
+// coordinates of its place, which are looked up, and the time zone there,
+// when the person's isn't known, or empty. A location which is the one
+// which is known keeps its coordinates, and when it was set, so a position
+// which was shared isn't replaced by its place's. Nothing is looked up
+// without a lookup, and the location is as it was said, when it can't be.
+func (m *Memory) locate(ctx context.Context, location schema.Detail) (schema.Detail, string) {
+	value := strings.TrimSpace(location.Value)
+	current := m.Details()
+	if known := current.Get(schema.FieldLocation); known != nil && !known.Declined && known.Value == value {
+		return *known, ""
+	} else if m.lookup == nil || value == "" {
+		return location, ""
+	}
+	lat, lon, err := m.lookup.PositionOf(ctx, value)
+	if err != nil {
+		return location, ""
+	}
+	position, err := schema.Position{Lat: lat, Lon: lon}.Validate()
+	if err != nil {
+		return location, ""
+	}
+	location.Position = &position
+	if current.Get(schema.FieldTimezone) != nil {
+		return location, ""
+	}
+	zone, err := m.lookup.TimezoneAt(ctx, position.Lat, position.Lon)
+	if err != nil {
+		return location, ""
+	} else if _, err := (schema.Detail{Value: zone}).Validate(schema.FieldTimezone); err != nil {
+		return location, ""
+	}
+	return location, strings.TrimSpace(zone)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -20,8 +20,14 @@ import (
 // asked
 type lookup struct {
 	place, zone string
+	lat, lon    float64
 	err         error
 	calls       int
+}
+
+func (l *lookup) PositionOf(context.Context, string) (float64, float64, error) {
+	l.calls++
+	return l.lat, l.lon, l.err
 }
 
 func (l *lookup) PlaceAt(context.Context, float64, float64) (string, error) {
@@ -162,13 +168,56 @@ func Test_SetPosition(t *testing.T) {
 	})
 
 	t.Run("SetDetail", func(t *testing.T) {
-		// A location which is said, rather than shared, has no position
-		m := newPositionMemory(t, &lookup{place: "Mitte, Berlin, Germany"}, noon)
-		_, err := m.SetPosition(t.Context(), berlin)
+		// A location which is said has the coordinates of its place, with no
+		// source, and its time zone, when the person's isn't known
+		l := &lookup{lat: 38.7223, lon: -9.1393, zone: "Europe/Lisbon"}
+		m := newPositionMemory(t, l, noon)
+		details, err := m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: " Lisbon "})
 		require.NoError(t, err)
-		details, err := m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Paris"})
+		assert.Equal(t, &schema.Detail{Value: "Lisbon", Position: &schema.Position{Lat: 38.72, Lon: -9.14}, Modified: noon}, details.Location)
+		assert.Equal(t, &schema.Detail{Value: "Europe/Lisbon", Modified: noon}, details.Timezone)
+		assert.Equal(t, 2, l.calls)
+		assert.Contains(t, m.SystemPrompt(), "is in Lisbon. Its coordinates, looked up from its name, are 38.72, -9.14, which are the place's, not exactly theirs.")
+
+		// Another doesn't change a time zone which is known
+		l.calls = 0
+		details, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Porto"})
+		require.NoError(t, err)
+		assert.Equal(t, "Porto", details.Location.Value)
+		assert.Equal(t, "Europe/Lisbon", details.Timezone.Value)
+		assert.Equal(t, 1, l.calls)
+
+		// The location which is known keeps its coordinates, so a position
+		// which was shared isn't replaced, and isn't looked up
+		l = &lookup{place: "Mitte, Berlin, Germany", zone: "Europe/Berlin", lat: 1, lon: 1}
+		m = newPositionMemory(t, l, noon)
+		shared, err := m.SetPosition(t.Context(), berlin)
+		require.NoError(t, err)
+		l.calls = 0
+		details, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Mitte, Berlin, Germany"})
+		require.NoError(t, err)
+		assert.Equal(t, shared, details)
+		assert.Zero(t, l.calls)
+
+		// When it can't be found, or without a lookup, it's as it was said
+		m = newPositionMemory(t, &lookup{err: errors.New("down")}, noon)
+		details, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Paris"})
 		require.NoError(t, err)
 		assert.Equal(t, &schema.Detail{Value: "Paris", Modified: noon}, details.Location)
+		assert.Nil(t, details.Timezone)
+		plain := newMemory(t, noon)
+		details, err = plain.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Paris"})
+		require.NoError(t, err)
+		assert.Nil(t, details.Location.Position)
+
+		// Other details, and a location which is declined, aren't looked up
+		l = &lookup{lat: 1, lon: 1}
+		m = newPositionMemory(t, l, noon)
+		_, err = m.SetDetail(t.Context(), schema.FieldName, &schema.Detail{Value: "David"})
+		require.NoError(t, err)
+		_, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Declined: true})
+		require.NoError(t, err)
+		assert.Zero(t, l.calls)
 	})
 
 	t.Run("SystemPrompt", func(t *testing.T) {
@@ -181,6 +230,7 @@ func Test_SetPosition(t *testing.T) {
 		assert.Contains(t, prompt, "is in Mitte, Berlin, Germany. Their coordinates, to about a kilometre, are 52.52, 13.38, shared from browser at 2026-12-14 13:00 CET.")
 
 		// Without a position, there's none
+		m = newMemory(t, noon)
 		_, err = m.SetDetail(t.Context(), schema.FieldLocation, &schema.Detail{Value: "Paris"})
 		require.NoError(t, err)
 		assert.NotContains(t, m.SystemPrompt(), "coordinates")

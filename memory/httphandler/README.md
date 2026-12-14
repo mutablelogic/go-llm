@@ -14,7 +14,7 @@ Get the details, which are those which are known, or declined, such as `{"name":
 
 ### PUT /memory/detail/{field}
 
-Set the detail of the field, which is its `value`, or that it's `declined`, in the request body. Returns the details. Returns 400 if the field isn't one of the fields, the detail has a value and is declined, or has neither, or its value isn't valid, such as a time zone which isn't known.
+Set the detail of the field, which is its `value`, or that it's `declined`, in the request body. A location, without a `position`, has the coordinates of its place, looked up from its name, and sets the time zone there, when the person's isn't known, when a geocoder is set up. A location which is the one that's known keeps its coordinates. Returns the details. Returns 400 if the field isn't one of the fields, the detail has a value and is declined, or has neither, or its value isn't valid, such as a time zone which isn't known.
 
 ### DELETE /memory/detail/{field}
 
