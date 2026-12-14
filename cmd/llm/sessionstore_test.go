@@ -45,6 +45,18 @@ func Test_SessionStore(t *testing.T) {
 		assert.Zero(t, list.Count)
 		_, err = store.Get(ctx, uuid.New())
 		assert.ErrorIs(t, err, llm.ErrNotFound)
+		assert.ErrorIs(t, store.Exists(ctx, uuid.New()), llm.ErrNotFound)
+	})
+
+	t.Run("Exists", func(t *testing.T) {
+		// A session exists once it's created, until it's deleted, without
+		// its file being read
+		store := newStore(t, t.TempDir())
+		created, err := store.Create(ctx, uuid.Nil(), newMeta())
+		require.NoError(t, err)
+		require.NoError(t, store.Exists(ctx, created.ID))
+		require.NoError(t, store.Delete(ctx, created.ID, created.Serial))
+		assert.ErrorIs(t, store.Exists(ctx, created.ID), llm.ErrNotFound)
 	})
 
 	t.Run("Kept", func(t *testing.T) {

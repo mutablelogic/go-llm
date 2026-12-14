@@ -96,17 +96,20 @@ func (r *Manager) Clean(ctx context.Context, logger *slog.Logger) {
 		return
 	}
 
-	// The resources which aren't needed
+	// The resources which aren't needed, whose sessions are each checked
+	// once, as a session has many resources
 	now := r.now()
 	deleted := 0
+	sessions := make(map[uuid.UUID]bool)
 	for _, resource := range all {
-		if !r.expired(ctx, resource, now) {
+		if !r.expired(ctx, resource, now, sessions) {
 			continue
 		}
 		// It's deleted only when it still isn't needed, as it may have been
-		// used since it was listed
+		// used since it was listed, or its session, such as an event's,
+		// created again, so the session is checked again, not from the pass's
 		_, err := r.store.Delete(ctx, resource.Key(), func(current schema.Resource) error {
-			if !r.expired(ctx, current, now) {
+			if !r.expired(ctx, current, now, nil) {
 				return errNotExpired
 			}
 			return nil
@@ -140,14 +143,26 @@ func (r *Manager) Clean(ctx context.Context, logger *slog.Logger) {
 // PRIVATE METHODS
 
 // expired returns whether the resource isn't needed: it's on its own, and
-// wasn't used for the retention, or its session doesn't exist
-func (r *Manager) expired(ctx context.Context, resource schema.Resource, now time.Time) bool {
+// wasn't used for the retention, or its session doesn't exist. With the
+// sessions, which are a pass's, each session is checked once, and its answer
+// kept, so a pass finds what may be deleted cheaply. Without them, it's
+// checked now, as before a resource is deleted, since a session which was
+// gone, such as an event's, may have been created again.
+func (r *Manager) expired(ctx context.Context, resource schema.Resource, now time.Time, sessions map[uuid.UUID]bool) bool {
 	if resource.Session == nil {
 		return now.Sub(resource.Used) >= r.retention
 	} else if r.session == nil {
 		return false
 	}
-	return errors.Is(r.session(ctx, *resource.Session), llm.ErrNotFound)
+	if sessions == nil {
+		return errors.Is(r.session(ctx, *resource.Session), llm.ErrNotFound)
+	}
+	gone, ok := sessions[*resource.Session]
+	if !ok {
+		gone = errors.Is(r.session(ctx, *resource.Session), llm.ErrNotFound)
+		sessions[*resource.Session] = gone
+	}
+	return gone
 }
 
 // removeUnreferenced removes the content which no resource refers to, and
