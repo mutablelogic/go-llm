@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"sync/atomic"
 
 	// Packages
@@ -12,6 +14,7 @@ import (
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	geo "github.com/mutablelogic/go-llm/toolkit/geo"
 	weatherapi "github.com/mutablelogic/go-llm/toolkit/weatherapi"
+	tzf "github.com/ringsaturn/tzf"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,6 +39,12 @@ var (
 	placeNamespaces    = []string{geo.Name}
 	timezoneNamespaces = []string{weatherapi.Name}
 )
+
+// timezones finds the time zone at coordinates, without sending them
+// anywhere, from boundaries which are built in: those of OpenStreetMap, ©
+// its contributors, under the ODbL, by timezone-boundary-builder. It's made
+// when it's first used, as that takes a moment, and a lot of memory.
+var timezones = sync.OnceValues(tzf.NewDefaultFinder)
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
@@ -62,9 +71,15 @@ func (l *positionLookup) PositionOf(ctx context.Context, place string) (float64,
 	return position[0], position[1], err
 }
 
-// TimezoneAt returns the time zone at the coordinates, from the first
-// namespace which can find it
+// TimezoneAt returns the time zone at the coordinates, from the boundaries
+// which are built in, or the first namespace which can find it, when they
+// have none, such as in the sea
 func (l *positionLookup) TimezoneAt(ctx context.Context, lat, lon float64) (string, error) {
+	if finder, err := timezones(); err == nil {
+		if zone := strings.TrimSpace(finder.GetTimezoneName(lon, lat)); zone != "" && !strings.HasPrefix(zone, "Etc/") {
+			return zone, nil
+		}
+	}
 	return lookupWith(l, timezoneNamespaces, func(ns interface {
 		TimezoneAt(context.Context, float64, float64) (string, error)
 	}) (string, error) {

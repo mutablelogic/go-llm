@@ -5,8 +5,10 @@ package main
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	// Packages
 	llm "github.com/mutablelogic/go-llm"
@@ -76,4 +78,44 @@ func Test_PositionLookup(t *testing.T) {
 	// The namespaces which are asked
 	assert.True(t, slices.Contains(placeNamespaces, geo.Name))
 	assert.True(t, slices.Contains(timezoneNamespaces, weatherapi.Name))
+}
+
+func Test_Timezones(t *testing.T) {
+	// The time zones at places, from the boundaries which are built in,
+	// without a namespace, and none in the sea, so a namespace is asked
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	finder, err := timezones()
+	require.NoError(t, err)
+	made := time.Since(start)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	t.Logf("made in %v, with %d MiB", made, (int64(after.HeapAlloc)-int64(before.HeapAlloc))>>20)
+
+	l := new(positionLookup)
+	tools, err := toolkit.New(t.Context())
+	require.NoError(t, err)
+	l.tools.Store(tools)
+	start = time.Now()
+	for _, place := range []struct {
+		lat, lon float64
+		zone     string
+	}{
+		{52.52, 13.40, "Europe/Berlin"},
+		{38.72, -9.14, "Europe/Lisbon"},
+		{40.71, -74.01, "America/New_York"},
+		{-33.87, 151.21, "Australia/Sydney"},
+		{35.68, 139.69, "Asia/Tokyo"},
+		{51.51, -0.13, "Europe/London"},
+	} {
+		zone, err := l.TimezoneAt(t.Context(), place.lat, place.lon)
+		require.NoError(t, err)
+		assert.Equal(t, place.zone, zone)
+	}
+	t.Logf("6 found in %v", time.Since(start))
+	t.Logf("the Atlantic is %q", finder.GetTimezoneName(-30, 30))
+	_, err = l.TimezoneAt(t.Context(), 30, -30)
+	assert.ErrorIs(t, err, llm.ErrNotImplemented)
 }
