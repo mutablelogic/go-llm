@@ -80,7 +80,6 @@ const (
 	maxRequested  = 40   // Places asked for, of Nominatim, when near, whatever the limit
 
 	earthRadius = 6371.0 // Kilometres
-	kmPerDegree = math.Pi * earthRadius / 180
 )
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -212,18 +211,26 @@ func placeOf(place httpclient.Place, parts bool) Place {
 	return result
 }
 
-// around returns the area within the radius, in kilometres, of the point.
+// around returns the area within the radius, in kilometres, of the point:
+// its latitudes, and the longitudes of the circle's widest part, which is
+// nearer the pole than the point, or every longitude, when it reaches a pole.
 // The point isn't rounded, as the person's position is, when it's kept, and
 // a place's isn't private.
 func around(point Point, radius float64) *httpclient.Box {
-	dlat := radius / kmPerDegree
-	dlon := radius / (kmPerDegree * math.Max(math.Cos(point.Lat*math.Pi/180), 0.01))
-	return &httpclient.Box{
+	angle := radius / earthRadius
+	dlat := angle * 180 / math.Pi
+	box := &httpclient.Box{
 		MinLat: math.Max(point.Lat-dlat, -90),
 		MaxLat: math.Min(point.Lat+dlat, 90),
-		MinLon: math.Max(point.Lon-dlon, -180),
-		MaxLon: math.Min(point.Lon+dlon, 180),
+		MinLon: -180,
+		MaxLon: 180,
 	}
+	if box.MinLat > -90 && box.MaxLat < 90 {
+		dlon := math.Asin(math.Min(math.Sin(angle)/math.Cos(point.Lat*math.Pi/180), 1)) * 180 / math.Pi
+		box.MinLon = math.Max(point.Lon-dlon, -180)
+		box.MaxLon = math.Min(point.Lon+dlon, 180)
+	}
+	return box
 }
 
 // distance returns the distance between the points, in kilometres, to the

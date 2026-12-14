@@ -3,6 +3,8 @@ package geo_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -197,4 +199,49 @@ func viewbox(t *testing.T, value string) []float64 {
 		box[i] = v
 	}
 	return box
+}
+
+func TestArea(t *testing.T) {
+	// The area has every place within the radius, in every direction,
+	// however far from the equator, and every longitude, when it reaches a
+	// pole
+	tools, queries := newTools(t)
+	box := func(lat, lon, radius float64) []float64 {
+		t.Helper()
+		*queries = nil
+		_, err := run(t, tools["search"], fmt.Sprintf(`{"query":"cafe","near":{"lat":%v,"lon":%v},"radius":%v}`, lat, lon, radius))
+		require.NoError(t, err)
+		require.Len(t, *queries, 1)
+		return viewbox(t, (*queries)[0].Get("viewbox"))
+	}
+	inside := func(box []float64, lat, lon float64) bool {
+		return lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3]
+	}
+
+	// A place 49.99 km from 80° north, nearer the pole, but further east
+	assert.True(t, inside(box(80, 0, 50), 80.010008091, 2.589830701))
+
+	// Places just within the radius, in every direction
+	for _, lat := range []float64{0, 45, -60, 80, 89} {
+		b := box(lat, 10, 50)
+		for bearing := 0.0; bearing < 360; bearing += 5 {
+			plat, plon := destination(lat, 10, bearing, 49.99)
+			assert.True(t, inside(b, plat, plon), "%v° at %v°", bearing, lat)
+		}
+	}
+
+	// A circle which reaches a pole has every longitude
+	b := box(89.9, 10, 50)
+	assert.Equal(t, []float64{-180, b[1], 180, 90}, b)
+}
+
+// destination returns the point the distance, in kilometres, from the point,
+// on the bearing, in degrees
+func destination(lat, lon, bearing, distance float64) (float64, float64) {
+	const radians = math.Pi / 180
+	angle := distance / 6371.0
+	lat1, lon1, theta := lat*radians, lon*radians, bearing*radians
+	lat2 := math.Asin(math.Sin(lat1)*math.Cos(angle) + math.Cos(lat1)*math.Sin(angle)*math.Cos(theta))
+	lon2 := lon1 + math.Atan2(math.Sin(theta)*math.Sin(angle)*math.Cos(lat1), math.Cos(angle)-math.Sin(lat1)*math.Sin(lat2))
+	return lat2 / radians, lon2 / radians
 }
