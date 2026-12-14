@@ -26,7 +26,7 @@ export class LocationButton extends LitElement {
     render() {
         const label = this.locating ? 'Finding where you are…' : 'Share your location';
         return html`
-            <cds-icon-button kind="secondary" size="md" align="top" ?disabled=${this.disabled || this.locating}
+            <cds-icon-button kind="secondary" size="md" align="top-left" ?disabled=${this.disabled || this.locating}
                 @click=${() => this.dispatchEvent(new CustomEvent(LocationButton.eventShare, { bubbles: true, composed: true }))}>
                 ${iconLoader(LocationCurrent16, { slot: 'icon' })}
                 <span slot="tooltip-content">${label}</span>

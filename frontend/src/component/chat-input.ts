@@ -227,6 +227,7 @@ export class ChatInput extends LitElement {
                 </span>`)}${this.uploading > 0 ? html`
                 <cds-inline-loading status="active" class="uploading">Uploading ${this.uploading === 1 ? 'a file' : `${this.uploading} files`}…</cds-inline-loading>` : nothing}</div>` : nothing}
             <div class="row">
+                ${this.location ? html`<llm-location-button ?locating=${this.locating} ?disabled=${this.disabled}></llm-location-button>` : nothing}
                 <cds-icon-button kind="secondary" size="md" align="top-left" ?disabled=${this.disabled}
                     @click=${() => this.fire(ChatInput.eventAttach)}>
                     ${iconLoader(Add16, { slot: 'icon' })}
@@ -234,7 +235,6 @@ export class ChatInput extends LitElement {
                 </cds-icon-button>
                 <textarea rows="1" aria-label="Message" placeholder=${this.placeholder} ?disabled=${this.disabled}
                     @input=${this.handleInput} @keydown=${this.handleKeydown} @paste=${this.handlePaste}></textarea>
-                ${this.location ? html`<llm-location-button ?locating=${this.locating} ?disabled=${this.disabled}></llm-location-button>` : nothing}
                 ${this.dictation ? html`<llm-dictate-button ?listening=${this.listening} ?disabled=${this.disabled}></llm-dictate-button>` : nothing}
                 <cds-button kind="primary" size="md" ?disabled=${this.disabled || this.busy || this.uploading > 0} @click=${this.send}>
                     Send ${iconLoader(Send16, { slot: 'icon' })}
