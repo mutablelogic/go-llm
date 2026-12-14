@@ -13,6 +13,7 @@ import (
 	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	httpclient "github.com/mutablelogic/go-llm/toolkit/openstreetmap/httpclient"
 	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
+	types "github.com/mutablelogic/go-server/pkg/types"
 )
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -41,6 +42,12 @@ type SearchRequest struct {
 	Limit        uint     `json:"limit,omitempty" help:"Most places, up to 10, which is 5 when it isn't given" max:"10"`
 	Language     string   `json:"language,omitempty" help:"Language of the names, such as en, or de,en, which is the place's own when it isn't given"`
 	Details      bool     `json:"details,omitempty" help:"Whether the places have more of what's known, such as their website, and opening hours"`
+}
+
+// nearPlace is a place near coordinates, with its distance, as it is
+type nearPlace struct {
+	Place
+	distance float64
 }
 
 // Point is coordinates
@@ -78,6 +85,7 @@ const (
 	defaultLimit  = 5    // Places, when it isn't given
 	maxLimit      = 10   // Most places
 	maxRequested  = 40   // Places asked for, of Nominatim, when near, whatever the limit
+	narrowings    = 3    // Most searches near, each a quarter of the radius of the one before
 
 	earthRadius = 6371.0 // Kilometres
 )
@@ -90,7 +98,7 @@ func (*search) Name() string {
 }
 
 func (*search) Description() string {
-	return "Find places by name or address, such as a city, a street, or a museum, or places of a kind near coordinates, such as cafes near the person, ordered by distance. Near coordinates, the places are a sample, not every one. Returns their addresses, coordinates and distances, and with details, their opening hours, websites and access."
+	return "Find places by name or address, such as a city, a street, or a museum, or places of a kind near coordinates, such as cafes near the person, ordered by distance. Near coordinates, they're the nearest found, not certainly every place. Returns their addresses, coordinates and distances, and with details, their opening hours, websites and access."
 }
 
 // InputSchema returns the JSON schema for the tool input
@@ -117,46 +125,81 @@ func (s *search) Run(ctx context.Context, input json.RawMessage) (any, error) {
 		return nil, llm.ErrBadParameter.With("radius needs near")
 	}
 
-	// The places of the query, or those near, of which as many as can be
-	// are asked for, whatever the limit, as Nominatim ranks them by how well
-	// known they are, not how near, so every limit has the same ones, and
-	// some, in the corners of the area, are further than the radius
 	request := httpclient.SearchRequest{Query: req.Query, CountryCodes: req.CountryCodes, Limit: limit, Language: req.Language, ExtraTags: req.Details}
-	if req.Near != nil {
-		if err := validPoint(*req.Near); err != nil {
+	if req.Near == nil {
+		toolkit.Logf(ctx, "Searching OpenStreetMap for places")
+		found, err := s.client.Search(ctx, &request)
+		if err != nil {
 			return nil, err
 		}
-		request.ViewBox, request.Bounded = around(*req.Near, radius), true
-		request.Limit = maxRequested
-		toolkit.Logf(ctx, "Searching OpenStreetMap for places nearby")
-	} else {
-		toolkit.Logf(ctx, "Searching OpenStreetMap for places")
+		places := make([]Place, 0, len(found))
+		for _, place := range found {
+			places = append(places, placeOf(place, false))
+		}
+		return Result{Places: places, Attribution: httpclient.Attribution}, nil
 	}
-	found, err := s.client.Search(ctx, &request)
-	if err != nil {
+	if err := validPoint(*req.Near); err != nil {
 		return nil, err
 	}
+	toolkit.Logf(ctx, "Searching OpenStreetMap for places nearby")
 
-	// The places, the nearest first, within the radius, when near
+	// Nominatim returns at most maxRequested places, ranked by how well known
+	// they are, not how near, so when an area has more, the nearest may not
+	// be among them. The area is then narrowed, to a quarter of the radius,
+	// then a sixteenth, until fewer come back, and the places of each are
+	// kept, once each. Nominatim doesn't promise every place in an area, so
+	// they're the nearest found, not certainly the nearest.
+	var found []nearPlace
+	seen := make(map[string]bool)
+	for i, r := 0, radius; i < narrowings; i, r = i+1, r/4 {
+		places, truncated, err := s.nearby(ctx, request, *req.Near, r)
+		if err != nil {
+			return nil, err
+		}
+		for _, place := range places {
+			if key := place.Ref; key == "" || !seen[key] {
+				seen[key] = true
+				found = append(found, place)
+			}
+		}
+		if !truncated {
+			break
+		}
+	}
+
+	// The nearest first, by their distances as they are, not as they're
+	// rounded
+	slices.SortStableFunc(found, func(a, b nearPlace) int { return cmp.Compare(a.distance, b.distance) })
+	if len(found) > int(limit) {
+		found = found[:limit]
+	}
 	places := make([]Place, 0, len(found))
 	for _, place := range found {
-		result := placeOf(place, false)
-		if req.Near != nil {
-			distance := distance(*req.Near, Point{Lat: result.Lat, Lon: result.Lon})
-			if distance > radius {
-				continue
-			}
-			result.Distance = &distance
-		}
-		places = append(places, result)
-	}
-	if req.Near != nil {
-		slices.SortStableFunc(places, func(a, b Place) int { return cmp.Compare(*a.Distance, *b.Distance) })
-	}
-	if len(places) > int(limit) {
-		places = places[:limit]
+		places = append(places, place.Place)
 	}
 	return Result{Places: places, Attribution: httpclient.Attribution}, nil
+}
+
+// nearby returns the places within the radius of near, and whether Nominatim
+// may have had more than it returned
+func (s *search) nearby(ctx context.Context, request httpclient.SearchRequest, near Point, radius float64) ([]nearPlace, bool, error) {
+	request.ViewBox, request.Bounded = around(near, radius), true
+	request.Limit = maxRequested
+	found, err := s.client.Search(ctx, &request)
+	if err != nil {
+		return nil, false, err
+	}
+	places := make([]nearPlace, 0, len(found))
+	for _, place := range found {
+		result := placeOf(place, false)
+		exact := distance(near, Point{Lat: result.Lat, Lon: result.Lon})
+		if exact > radius {
+			continue
+		}
+		result.Distance = types.Ptr(math.Round(exact*100) / 100)
+		places = append(places, nearPlace{Place: result, distance: exact})
+	}
+	return places, len(found) >= maxRequested, nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -233,13 +276,12 @@ func around(point Point, radius float64) *httpclient.Box {
 	return box
 }
 
-// distance returns the distance between the points, in kilometres, to the
-// nearest ten metres
+// distance returns the distance between the points, in kilometres
 func distance(a, b Point) float64 {
 	lat1, lat2 := a.Lat*math.Pi/180, b.Lat*math.Pi/180
 	dlat, dlon := lat2-lat1, (b.Lon-a.Lon)*math.Pi/180
 	h := math.Pow(math.Sin(dlat/2), 2) + math.Cos(lat1)*math.Cos(lat2)*math.Pow(math.Sin(dlon/2), 2)
-	return math.Round(2*earthRadius*math.Asin(math.Sqrt(math.Min(h, 1)))*100) / 100
+	return 2 * earthRadius * math.Asin(math.Sqrt(math.Min(h, 1)))
 }
 
 // validPoint returns ErrBadParameter when the point isn't on Earth
