@@ -88,6 +88,12 @@ func (c *Client) Connect(ctx context.Context) error {
 // waiting for it are given
 func (c *Client) connect(ctx context.Context, a *attempt) (*sdkmcp.Implementation, error) {
 	c.challenge.Store(nil)
+	if required := c.required.Load(); required != nil {
+		// A call needed it to be authorized, so it isn't connected again
+		// without a token, which another client of the server has
+		c.challenge.Store(required)
+		return nil, c.failed(a, llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, required), true)
+	}
 	var transports []sdkmcp.Transport
 	if c.transport != nil {
 		transport, err := c.transport(ctx)
@@ -302,6 +308,27 @@ func (c *Client) keepAlive(session *sdkmcp.ClientSession, interval time.Duration
 			return
 		}
 	}
+}
+
+// unauthorized ends the session, when the call's error is the server's,
+// as its request wasn't authorized, and the client has no token, so it's
+// disconnected, with the server's challenge, which says it needs a person
+// to sign in, and isn't connected again, without a token. Returns the
+// error, which says so, or the call's error, as it is.
+func (c *Client) unauthorized(session *sdkmcp.ClientSession, err error) error {
+	challenge := c.challenge.Load()
+	if err == nil || c.tokens != nil || challenge == nil {
+		return err
+	}
+	c.required.Store(challenge)
+	err = llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, challenge)
+	c.mu.Lock()
+	if c.session == session {
+		c.err = err
+	}
+	c.mu.Unlock()
+	_ = session.Close()
+	return err
 }
 
 // replied returns true when the error of a ping is none, or says the server

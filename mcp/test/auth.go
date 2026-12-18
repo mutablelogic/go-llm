@@ -1,10 +1,12 @@
 package test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,6 +29,7 @@ type auth struct {
 	refreshes map[string]string   // The refresh tokens which are valid, and their resources
 	refreshed int                 // How many tokens were refreshed
 	lifetime  int                 // How many seconds a token lasts
+	calls     bool                // Only calls need to be authorized
 }
 
 // grant is a code which was approved, for a client, its redirect URI, and
@@ -152,7 +155,15 @@ func (a *auth) serve(base string, w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusCreated, map[string]any{"client_id": id, "redirect_uris": req.RedirectURIs, "token_endpoint_auth_method": "none"})
 	case "/token":
 		a.token(w, r)
+	case "/.well-known/oauth-protected-resource/call":
+		// The metadata a call's challenge says, of another resource, as
+		// some servers' are, which isn't the server's own
+		writeJSON(w, http.StatusOK, map[string]any{"resource": base + "/call", "authorization_servers": []string{base}})
 	default:
+		if a.calls && !isCall(r) {
+			// It's served without a token, as only its calls need one
+			return true
+		}
 		header := r.Header.Get("Authorization")
 		a.mu.Lock()
 		valid := strings.HasPrefix(header, "Bearer ") && a.tokens[strings.TrimPrefix(header, "Bearer ")]
@@ -160,7 +171,11 @@ func (a *auth) serve(base string, w http.ResponseWriter, r *http.Request) bool {
 		if valid {
 			return true
 		}
-		w.Header().Set("WWW-Authenticate", `Bearer realm="test", resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
+		metadata := base + "/.well-known/oauth-protected-resource"
+		if a.calls {
+			metadata += "/call"
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="test", resource_metadata="`+metadata+`"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}
 	return false
@@ -231,4 +246,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// isCall returns true when the request is a call of a tool, or a prompt, or
+// a read of a resource, which it reads the body of, and leaves as it was
+func isCall(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return false
+	}
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var request struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(body, &request) != nil {
+		return false
+	}
+	switch request.Method {
+	case "tools/call", "prompts/get", "resources/read":
+		return true
+	}
+	return false
 }

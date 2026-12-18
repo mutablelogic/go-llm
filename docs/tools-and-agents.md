@@ -37,8 +37,8 @@ Tools are what models call, in namespaces, such as `weatherapi:current`. A conve
 Connectors are remote MCP servers, whose tools are a namespace of their own, such as `linear:list_issues`.
 
 - **Adding one:** **Add connector** on the Tools page lists well-known servers, such as GitHub, Linear, Notion and Stripe, and **Custom connector** for any URL. Or `llm connector-create <url>`.
-- **Signing in:** a server which needs it has a **Sign in** button, or the command line opens your browser. go-llm keeps the token, and refreshes it.
-- **Your own OAuth app:** some servers, such as GitHub's, need your app's ID and secret, in the server's environment, such as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+- **Signing in:** a server which needs it has a **Sign in** button, or the command line opens your browser. go-llm keeps the token, and refreshes it. A server which lists its tools to anyone, but needs you to sign in to call them, such as Google Calendar's, asks at its first call.
+- **Your own OAuth app:** some servers, such as GitHub's and Google's, need your app's ID and secret, in the server's environment, such as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 - **Prompts are agents:** a server's MCP prompts are agents in its namespace, such as `github:review_pr`.
 - **Behind a reverse proxy:** run the server with `--tls.name=<public host>`, so sign-in returns to the public address.
 

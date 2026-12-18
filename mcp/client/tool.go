@@ -62,7 +62,8 @@ func (c *Client) CallTool(ctx context.Context, name string, arguments json.RawMe
 	if len(arguments) > 0 {
 		params.Arguments = arguments
 	}
-	return session.CallTool(ctx, params)
+	result, err := session.CallTool(ctx, params)
+	return result, c.unauthorized(session, err)
 }
 
 // ListPrompts returns the server's prompts, every page of them, or none,
@@ -93,7 +94,8 @@ func (c *Client) GetPrompt(ctx context.Context, name string, arguments map[strin
 	if err != nil {
 		return nil, err
 	}
-	return session.GetPrompt(ctx, &sdkmcp.GetPromptParams{Name: name, Arguments: arguments})
+	result, err := session.GetPrompt(ctx, &sdkmcp.GetPromptParams{Name: name, Arguments: arguments})
+	return result, c.unauthorized(session, err)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -83,7 +83,10 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	var metadata *authclient.Metadata
 	if challenge := c.Challenge(); challenge != nil {
 		metadata, err = c.DiscoverWithError(discoverCtx, challenge)
-	} else {
+	}
+	if metadata == nil {
+		// Its own, when it said none, or the one it said isn't its own, such
+		// as Google's, whose tools each say one of another resource
 		metadata, err = c.Discover(discoverCtx, "")
 	}
 	if err != nil {
