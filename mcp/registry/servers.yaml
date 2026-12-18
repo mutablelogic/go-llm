@@ -40,12 +40,42 @@
   client_id_credential: ASANA_CLIENT_ID
   client_secret_credential: ASANA_CLIENT_SECRET
 
-# Google's sign-in doesn't register clients, and its MCP server lists its
-# tools to anyone, but needs a person to sign in to call them
+# Google's sign-in doesn't register clients, and its MCP servers list their
+# tools to anyone, but need a person to sign in to call them, with one
+# client, whose Google Cloud project has each server's API, and its MCP API,
+# such as calendarmcp.googleapis.com, enabled
 - name: Google Calendar
   description: Calendars, events and free time, with Google's own MCP server
   url: https://calendarmcp.googleapis.com/mcp/v1
   icon: google-calendar.svg
+  client_id_credential: GOOGLE_CLIENT_ID
+  client_secret_credential: GOOGLE_CLIENT_SECRET
+
+- name: Google Contacts
+  description: Your contacts, your organisation's directory and your profile, with Google's own MCP server
+  url: https://people.googleapis.com/mcp/v1
+  icon: google-contacts.png
+  client_id_credential: GOOGLE_CLIENT_ID
+  client_secret_credential: GOOGLE_CLIENT_SECRET
+
+- name: Google Tasks
+  description: Task lists and tasks, with Google's own MCP server
+  url: https://tasksmcp.googleapis.com/mcp/v1
+  icon: google-tasks.svg
+  client_id_credential: GOOGLE_CLIENT_ID
+  client_secret_credential: GOOGLE_CLIENT_SECRET
+
+- name: Google Drive
+  description: Files, shared drives, comments and sharing, with Google's own MCP server
+  url: https://drivemcp.googleapis.com/mcp/v1
+  icon: google-drive.svg
+  client_id_credential: GOOGLE_CLIENT_ID
+  client_secret_credential: GOOGLE_CLIENT_SECRET
+
+- name: Gmail
+  description: Threads, messages, drafts and labels, with Google's own MCP server
+  url: https://gmailmcp.googleapis.com/mcp/v1
+  icon: gmail.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
 
