@@ -29,7 +29,7 @@ func Test_Templates(t *testing.T) {
 		for _, template := range templates {
 			names = append(names, template.Name)
 		}
-		assert.Subset(t, names, []string{"GitHub", "Airtable", "Asana", "Atlassian", "Canva", "Cloudflare", "Datadog", "der die das (Lingviko)", "Google Calendar", "Grafana", "Harvey", "HubSpot", "Indeed", "Intercom", "Kensho kFinance", "Linear", "Miro", "Notion", "PagerDuty", "PostEverywhere", "Stripe", "Workable", "Zoom"})
+		assert.Subset(t, names, []string{"GitHub", "Airtable", "Asana", "Atlassian", "Canva", "Cloudflare", "Datadog", "der die das (Lingviko)", "Gmail", "Google Calendar", "Google Contacts", "Google Drive", "Google Tasks", "Grafana", "Harvey", "HubSpot", "Indeed", "Intercom", "Kensho kFinance", "Linear", "Miro", "Notion", "PagerDuty", "PostEverywhere", "Stripe", "Workable", "Zoom"})
 
 		// And each has an icon, which is among the web UI's
 		for _, template := range templates {
