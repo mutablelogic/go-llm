@@ -14,6 +14,7 @@ import (
 	registry "github.com/mutablelogic/go-llm/mcp/registry"
 	schema "github.com/mutablelogic/go-llm/mcp/schema"
 	test "github.com/mutablelogic/go-llm/mcp/test"
+	toolkit "github.com/mutablelogic/go-llm/toolkit"
 	broadcaster "github.com/mutablelogic/go-server/broadcaster"
 	eventschema "github.com/mutablelogic/go-server/broadcaster/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -354,6 +355,40 @@ func Test_CreateNamed(t *testing.T) {
 	// But not with a URL which isn't a remote server's
 	_, err = r.CreateConnector(ctx, connector("", "stdio://server"))
 	assert.ErrorIs(t, err, llm.ErrBadParameter)
+}
+
+func Test_CreateNamedTemplate(t *testing.T) {
+	// A connector of a template's server, without a name, is named after
+	// the template, rather than its server, whose name, such as Google's
+	// StatelessServer, can be every server's, and its namespace is
+	// described by the template, when its server has no title
+	setInterval(t, &registry.RetryInterval, time.Hour)
+	ctx := t.Context()
+	server := test.NewServer(t)
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithTemplates(schema.ConnectorTemplate{Name: "Google Contacts", Description: "Your contacts", URL: server.URL}))
+	require.NoError(t, err)
+	run(t, r)
+
+	created, err := r.CreateConnector(ctx, connector("", server.URL+"/"))
+	require.NoError(t, err)
+	assert.Equal(t, "google-contacts", created.Name)
+	created, err = r.CreateConnector(ctx, connector("", server.URL))
+	require.NoError(t, err)
+	assert.Equal(t, "google-contacts-2", created.Name)
+
+	require.Eventually(t, func() bool { return status(t, r, "google-contacts").Connected }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		list, err := tk.ListNamespaces(ctx)
+		require.NoError(t, err)
+		for _, ns := range list.Body {
+			if ns.Type == "mcp" && ns.Description == "Your contacts" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "its namespace is described by its template")
 }
 
 func Test_UpdateSameURL(t *testing.T) {
