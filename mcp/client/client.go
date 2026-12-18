@@ -111,14 +111,18 @@ func New(endpoint string, opts ...Opt) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{
+	c := &Client{
 		Client:         httpClient,
 		endpoint:       u.String(),
 		implementation: sdkmcp.Implementation{Name: o.name, Version: o.version},
 		change:         o.change,
 		toolsChanged:   o.toolsChanged,
 		tokens:         o.tokens,
-	}, nil
+	}
+	if o.required != nil && o.tokens == nil {
+		c.required.Store(o.required)
+	}
+	return c, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////

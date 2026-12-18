@@ -127,7 +127,9 @@ func Test_AuthorizeCalls(t *testing.T) {
 	tk, err := toolkit.New(ctx)
 	require.NoError(t, err)
 	credentials := newSecrets(nil)
-	r, err := registry.New(registry.WithToolkit(tk), registry.WithCredentialsProvider(credentials), registry.WithName("test", "1.0"))
+	b := broadcaster.New()
+	ch := watch(t, b)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(credentials), registry.WithName("test", "1.0"))
 	require.NoError(t, err)
 	run(t, r)
 
@@ -143,11 +145,26 @@ func Test_AuthorizeCalls(t *testing.T) {
 	assert.Contains(t, err.Error(), "needs to be authorized")
 	require.Eventually(t, func() bool {
 		s := status(t, r, "calendar")
-		return !s.Connected && s.Auth == schema.AuthRequired
+		return !s.Connected && s.Auth == schema.AuthRequired && toolCount(t, tk, "calendar") == 0
 	}, 5*time.Second, 5*time.Millisecond)
-	assert.Zero(t, toolCount(t, tk, "calendar"))
+	require.Eventually(t, func() bool {
+		for _, event := range published(ch) {
+			var data schema.ConnectorEvent
+			if event.Action == eventschema.ChangeUpdate && event.Row == "calendar" && json.Unmarshal(event.Data, &data) == nil && data.Auth == schema.AuthRequired {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "its event says it needs to be signed in to")
 	time.Sleep(100 * time.Millisecond)
 	assert.False(t, status(t, r, "calendar").Connected, "it isn't connected again, without a token")
+
+	// Nor once its patterns change, so its client is replaced
+	_, err = r.UpdateConnector(ctx, "calendar", schema.ConnectorMeta{URL: server.URL, Include: []string{"echo"}})
+	require.NoError(t, err)
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "calendar").Connected, "its replacement isn't connected, without a token")
+	assert.Equal(t, schema.AuthRequired, status(t, r, "calendar").Auth)
 
 	// It's signed in to, with the server's own metadata, as its call's is
 	// of another resource, and its calls are then authorized

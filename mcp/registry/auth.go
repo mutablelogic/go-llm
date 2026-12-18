@@ -208,6 +208,10 @@ func (r *Registry) Callback(ctx context.Context, state, code, reason string) (*s
 		default:
 			err = r.putCredential(ctx, connector.Name, credential)
 		}
+		if err == nil {
+			// It's signed in to, so it's connected with its token
+			r.forgetRequired(connector.Name)
+		}
 	}
 	r.credentialsMu.Unlock()
 	if err != nil {

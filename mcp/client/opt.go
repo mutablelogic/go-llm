@@ -6,6 +6,7 @@ import (
 
 	// Packages
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	client "github.com/mutablelogic/go-client"
 	llm "github.com/mutablelogic/go-llm"
 	schema "github.com/mutablelogic/go-llm/mcp/schema"
@@ -39,6 +40,10 @@ type opt struct {
 	// Makes the transport of each connection, rather than the server's URL,
 	// or nil
 	transport TransportFunc
+
+	// The challenge of a call of a client it replaces, which wasn't
+	// authorized, or nil
+	required *authclient.AuthError
 }
 
 // TransportFunc returns a new transport to the server, for each time it's
@@ -122,6 +127,17 @@ func WithToolsChanged(fn func()) Opt {
 func WithTokenSource(tokens oauth2.TokenSource) Opt {
 	return func(o *opt) error {
 		o.tokens = tokens
+		return nil
+	}
+}
+
+// WithRequired makes the client need to be authorized, as the challenge,
+// of a call of a client of the server it replaces, says, so it isn't
+// connected without a token, as Required says, unless it has one, with
+// WithTokenSource
+func WithRequired(challenge *authclient.AuthError) Opt {
+	return func(o *opt) error {
+		o.required = challenge
 		return nil
 	}
 }

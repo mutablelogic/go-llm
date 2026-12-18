@@ -1,10 +1,12 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	// Packages
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,8 +30,30 @@ type sameOrigin struct {
 
 var _ http.RoundTripper = (*sameOrigin)(nil)
 
+// call is a call of a tool, or a prompt, or a read of a resource, whose
+// requests have it in their context, so the challenge of one which isn't
+// authorized is the call's, rather than another request's
+type call struct {
+	challenge atomic.Pointer[authclient.AuthError]
+}
+
+// callKey is the key of a call in its requests' context
+type callKey struct{}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// withCall returns the context of a call's requests, and the call
+func withCall(ctx context.Context) (context.Context, *call) {
+	c := new(call)
+	return context.WithValue(ctx, callKey{}, c), c
+}
+
+// callOf returns the call of a request's context, or nil
+func callOf(ctx context.Context) *call {
+	c, _ := ctx.Value(callKey{}).(*call)
+	return c
+}
 
 // httpClient returns the HTTP client of the MCP SDK's requests, which is a
 // copy of go-client's, with its transports, such as its user agent, headers,
@@ -100,10 +124,14 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	response, err := t.next.RoundTrip(req)
 	if err == nil && response.StatusCode == http.StatusUnauthorized {
-		if challenge := authclient.ParseChallenge(response.Header); challenge != nil {
-			t.client.challenge.Store(challenge)
-		} else {
-			t.client.challenge.Store(&authclient.AuthError{Scheme: "Bearer"})
+		challenge := authclient.ParseChallenge(response.Header)
+		if challenge == nil {
+			challenge = &authclient.AuthError{Scheme: "Bearer"}
+		}
+		t.client.challenge.Store(challenge)
+		if call := callOf(req.Context()); call != nil {
+			// The call's own request, rather than another's
+			call.challenge.Store(challenge)
 		}
 	}
 	return response, err
