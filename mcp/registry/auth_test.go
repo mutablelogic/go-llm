@@ -65,6 +65,7 @@ func Test_Authorize(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "S256", u.Query().Get("code_challenge_method"))
 	assert.Equal(t, server.URL, u.Query().Get("resource"))
+	assert.Equal(t, "offline", u.Query().Get("access_type"), "a refresh token is asked for, as Google needs")
 	redirect, err := server.Approve(authorizeURL)
 	require.NoError(t, err)
 	to, err := url.Parse(redirect)
@@ -109,6 +110,75 @@ func Test_Authorize(t *testing.T) {
 	require.NoError(t, err)
 	_, err = credentials.credential(t, "secure")
 	assert.ErrorIs(t, err, goauth.ErrNotFound)
+}
+
+func Test_AuthorizeCalls(t *testing.T) {
+	// A server which lists its tools to anyone, but whose calls need a
+	// token, as Google's do, is connected to, without one, until a call
+	// isn't authorized, when it needs to be signed in to, and isn't
+	// connected again, until it is
+	setInterval(t, &registry.RetryInterval, 20*time.Millisecond)
+	setInterval(t, &registry.ConnectJitter, 10*time.Millisecond)
+	ctx := t.Context()
+	server := test.NewServer(t, test.WithCallAuth())
+	sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "echoed"}}}, nil, nil
+	})
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	credentials := newSecrets(nil)
+	b := broadcaster.New()
+	ch := watch(t, b)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(credentials), registry.WithName("test", "1.0"))
+	require.NoError(t, err)
+	run(t, r)
+
+	_, err = r.CreateConnector(ctx, connector("calendar", server.URL))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return toolCount(t, tk, "calendar") == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Empty(t, status(t, r, "calendar").Auth)
+
+	// Its call isn't authorized, which says so, and it needs to be signed
+	// in to, with its tools cleared
+	_, err = tk.CallTool(ctx, "calendar:echo", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "needs to be authorized")
+	require.Eventually(t, func() bool {
+		s := status(t, r, "calendar")
+		return !s.Connected && s.Auth == schema.AuthRequired && toolCount(t, tk, "calendar") == 0
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		for _, event := range published(ch) {
+			var data schema.ConnectorEvent
+			if event.Action == eventschema.ChangeUpdate && event.Row == "calendar" && json.Unmarshal(event.Data, &data) == nil && data.Auth == schema.AuthRequired {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "its event says it needs to be signed in to")
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "calendar").Connected, "it isn't connected again, without a token")
+
+	// Nor once its patterns change, so its client is replaced
+	_, err = r.UpdateConnector(ctx, "calendar", schema.ConnectorMeta{URL: server.URL, Include: []string{"echo"}})
+	require.NoError(t, err)
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "calendar").Connected, "its replacement isn't connected, without a token")
+	assert.Equal(t, schema.AuthRequired, status(t, r, "calendar").Auth)
+
+	// It's signed in to, with the server's own metadata, as its call's is
+	// of another resource, and its calls are then authorized
+	authorizeURL, err := r.Authorize(ctx, "calendar", "http://localhost:8084/api"+registry.CallbackPath)
+	require.NoError(t, err)
+	assert.Equal(t, server.URL, mustQuery(t, authorizeURL, "resource"))
+	redirect, err := server.Approve(authorizeURL)
+	require.NoError(t, err)
+	_, err = r.Callback(ctx, mustQuery(t, redirect, "state"), mustQuery(t, redirect, "code"), "")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return toolCount(t, tk, "calendar") == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, schema.AuthAuthorized, status(t, r, "calendar").Auth)
+	_, err = tk.CallTool(ctx, "calendar:echo", nil)
+	require.NoError(t, err)
 }
 
 func Test_AuthorizeRefresh(t *testing.T) {

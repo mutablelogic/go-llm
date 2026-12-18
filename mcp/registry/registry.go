@@ -67,6 +67,19 @@ type Registry struct {
 	// created, updated, or deleted, which Run watches, so it connects, or
 	// disconnects, them at once
 	events *broadcaster.Broadcaster
+
+	// The connectors whose calls needed them to be signed in to, as their
+	// clients had no token, by their names, so a client which replaces
+	// one, of the same server and client, isn't connected without one
+	requiredMu sync.Mutex
+	required   map[string]required
+}
+
+// required is the challenge of a call of a connector's server, and client,
+// which wasn't authorized
+type required struct {
+	url, client string
+	challenge   *authclient.AuthError
 }
 
 // entry is the client of a connector, and the serial of the definition it was
@@ -83,7 +96,7 @@ type entry struct {
 // New returns a registry, with the options, such as its store, with
 // WithStore, which keeps its connectors in memory otherwise
 func New(opts ...Opt) (*Registry, error) {
-	r := &Registry{clients: make(map[string]entry), removed: make(map[string]uint64), namespaces: make(map[string]*namespace.Namespace), events: broadcaster.New()}
+	r := &Registry{clients: make(map[string]entry), removed: make(map[string]uint64), required: make(map[string]required), namespaces: make(map[string]*namespace.Namespace), events: broadcaster.New()}
 	if err := r.opt.apply(opts); err != nil {
 		return nil, err
 	}
@@ -346,6 +359,7 @@ func (r *Registry) DeleteConnector(ctx context.Context, name string) (*schema.Co
 	// Its client is disconnected once the lock is released, as its token
 	// can be refreshed, and stored, as it's disconnected
 	r.forget(name, connector.Serial)
+	r.forgetRequired(name)
 	r.publish(eventschema.ChangeDelete, connector)
 	result := connector.Definition()
 	return &result, nil
@@ -583,6 +597,33 @@ func (r *Registry) publishConnection(name string, serial uint64, server *sdkmcp.
 	r.broadcaster.Publish(event)
 }
 
+// setRequired keeps the challenge of a call of the connector's server,
+// which needed it to be signed in to
+func (r *Registry) setRequired(connector schema.Connector, challenge *authclient.AuthError) {
+	r.requiredMu.Lock()
+	defer r.requiredMu.Unlock()
+	r.required[connector.Name] = required{url: connector.URL, client: connector.ClientIDCredential, challenge: challenge}
+}
+
+// requiredOf returns the challenge of a call of the connector's server,
+// with its client, which needed it to be signed in to, or nil
+func (r *Registry) requiredOf(connector schema.Connector) *authclient.AuthError {
+	r.requiredMu.Lock()
+	defer r.requiredMu.Unlock()
+	if req, exists := r.required[connector.Name]; exists && req.url == connector.URL && req.client == connector.ClientIDCredential {
+		return req.challenge
+	}
+	return nil
+}
+
+// forgetRequired forgets that the connector needed to be signed in to, as
+// it has been, or it's deleted
+func (r *Registry) forgetRequired(name string) {
+	r.requiredMu.Lock()
+	defer r.requiredMu.Unlock()
+	delete(r.required, name)
+}
+
 // newClient returns a client of the connector, with the registry's options,
 // which says when it's connected, or disconnected, while it's the
 // connector's
@@ -605,6 +646,12 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 			r.connectNamespace(c, server, e.connector)
 		default:
 			r.disconnectNamespace(connector.Name, c)
+			if challenge := c.Required(); challenge != nil {
+				// A call needed it to be signed in to, which it's kept,
+				// and said, as it isn't connected again without a token
+				r.setRequired(connector, challenge)
+				r.publishAuthRequired(connector.Name, c, err)
+			}
 		}
 	}), client.WithToolsChanged(func() {
 		if r.current(connector.Name, c) {
@@ -613,6 +660,8 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 	}))
 	if tokens := r.tokenSource(connector); tokens != nil {
 		opts = append(opts, client.WithTokenSource(tokens))
+	} else if challenge := r.requiredOf(connector); challenge != nil {
+		opts = append(opts, client.WithRequired(challenge))
 	}
 	var err error
 	c, err = client.New(connector.URL, opts...)

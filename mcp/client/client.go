@@ -47,6 +47,11 @@ type Client struct {
 	transport TransportFunc // Makes the transport of each connection, or nil
 	challenge atomic.Pointer[authclient.AuthError]
 
+	// The challenge of a call which wasn't authorized, as it had no token,
+	// such as by a server which lists its tools to anyone, but whose tools
+	// need a person to sign in, which it isn't connected again without
+	required atomic.Pointer[authclient.AuthError]
+
 	// The session with the server, once it's connected, and the error of
 	// the last connection, or of the session, when it ended, which are held
 	// while it's connected, and disconnected
@@ -106,14 +111,18 @@ func New(endpoint string, opts ...Opt) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{
+	c := &Client{
 		Client:         httpClient,
 		endpoint:       u.String(),
 		implementation: sdkmcp.Implementation{Name: o.name, Version: o.version},
 		change:         o.change,
 		toolsChanged:   o.toolsChanged,
 		tokens:         o.tokens,
-	}, nil
+	}
+	if o.required != nil && o.tokens == nil {
+		c.required.Store(o.required)
+	}
+	return c, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////

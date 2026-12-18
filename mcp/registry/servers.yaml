@@ -40,6 +40,15 @@
   client_id_credential: ASANA_CLIENT_ID
   client_secret_credential: ASANA_CLIENT_SECRET
 
+# Google's sign-in doesn't register clients, and its MCP server lists its
+# tools to anyone, but needs a person to sign in to call them
+- name: Google Calendar
+  description: Calendars, events and free time, with Google's own MCP server
+  url: https://calendarmcp.googleapis.com/mcp/v1
+  icon: google-calendar.svg
+  client_id_credential: GOOGLE_CLIENT_ID
+  client_secret_credential: GOOGLE_CLIENT_SECRET
+
 # Canva's sign-in registers clients itself, so it needs no credentials, and
 # is always offered
 - name: Canva

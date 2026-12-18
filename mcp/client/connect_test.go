@@ -13,6 +13,7 @@ import (
 	// Packages
 	jsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	client "github.com/mutablelogic/go-client"
 	llm "github.com/mutablelogic/go-llm"
 	test "github.com/mutablelogic/go-llm/mcp/test"
@@ -204,4 +205,46 @@ func Test_ConnectUnlocked(t *testing.T) {
 		t.Fatal("the connection wasn't given up on")
 	}
 	assert.False(t, c.Connected())
+}
+
+func Test_Unauthorized(t *testing.T) {
+	ctx := t.Context()
+
+	for name, sse := range map[string]bool{"Streamable": false, "SSE": true} {
+		t.Run(name, func(t *testing.T) {
+			opts := []test.Opt{test.WithCallAuth()}
+			if sse {
+				opts = append(opts, test.WithSSE())
+			}
+			server := test.NewServer(t, opts...)
+			sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+				return &sdkmcp.CallToolResult{}, nil, nil
+			})
+			c, err := New(server.URL, WithName("test", "1.0"))
+			require.NoError(t, err)
+			require.NoError(t, c.Connect(ctx))
+
+			// A call which fails, but not as it wasn't authorized, such as
+			// one which is cancelled, isn't one which needs it to be, even
+			// with another request's challenge
+			c.challenge.Store(&authclient.AuthError{Scheme: "Bearer"})
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			_, err = c.CallTool(cancelled, "echo", nil)
+			require.Error(t, err)
+			assert.Nil(t, c.Required())
+			assert.True(t, c.Connected(), "it's connected, still")
+
+			// A call which wasn't authorized needs it to be, so it's
+			// disconnected, and isn't connected again, without a token
+			_, err = c.CallTool(ctx, "echo", nil)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "needs to be authorized")
+			assert.NotNil(t, c.Required())
+			require.Eventually(t, func() bool { return !c.Connected() }, 5*time.Second, 5*time.Millisecond)
+			err = c.Connect(ctx)
+			require.Error(t, err)
+			assert.NotNil(t, authclient.AsAuthError(err), "it says how it's authorized")
+		})
+	}
 }

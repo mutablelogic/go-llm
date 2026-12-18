@@ -83,7 +83,10 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	var metadata *authclient.Metadata
 	if challenge := c.Challenge(); challenge != nil {
 		metadata, err = c.DiscoverWithError(discoverCtx, challenge)
-	} else {
+	}
+	if metadata == nil {
+		// Its own, when it said none, or the one it said isn't its own, such
+		// as Google's, whose tools each say one of another resource
 		metadata, err = c.Discover(discoverCtx, "")
 	}
 	if err != nil {
@@ -147,7 +150,10 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	if err != nil {
 		return "", err
 	}
-	return config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource)), nil
+	// It asks for a refresh token, as Google issues one only when it's
+	// asked, with access_type=offline, which other servers ignore, as RFC
+	// 6749 has them ignore what they don't know
+	return config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource), oauth2.AccessTypeOffline), nil
 }
 
 // Callback completes the authorization the state is of, with the code, which
@@ -179,6 +185,11 @@ func (r *Registry) Callback(ctx context.Context, state, code, reason string) (*s
 	if err != nil {
 		return nil, llm.ErrBadParameter.Withf("connector %q: the code couldn't be exchanged: %v", p.connector.Name, err)
 	}
+	if token.RefreshToken == "" && credential.Token != nil {
+		// Its refresh token, of the same client, is kept, when it isn't
+		// issued again, as Google doesn't, once it's been signed in to
+		token.RefreshToken = credential.Token.RefreshToken
+	}
 	credential.Token = token
 
 	// Keep it, unless the connector was deleted, or its server, or client,
@@ -196,6 +207,10 @@ func (r *Registry) Callback(ctx context.Context, state, code, reason string) (*s
 			err = llm.ErrConflict.Withf("connector %q was changed, as it was signed in to", connector.Name)
 		default:
 			err = r.putCredential(ctx, connector.Name, credential)
+		}
+		if err == nil {
+			// It's signed in to, so it's connected with its token
+			r.forgetRequired(connector.Name)
 		}
 	}
 	r.credentialsMu.Unlock()

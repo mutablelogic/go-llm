@@ -40,6 +40,7 @@ type opt struct {
 	sse      bool
 	ping     json.RawMessage
 	auth     bool
+	calls    bool
 	lifetime int
 	icons    []sdkmcp.Icon
 }
@@ -87,6 +88,7 @@ func NewServer(t *testing.T, opts ...Opt) *Server {
 		if o.lifetime > 0 {
 			self.auth.lifetime = o.lifetime
 		}
+		self.auth.calls = o.calls
 	}
 	self.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		self.mu.Lock()
@@ -158,7 +160,17 @@ func WithAuth() Opt {
 	}
 }
 
-// /////////////////////////////////////////////////////////////////////////////
+// WithCallAuth makes only the server's calls, of tools, and prompts, and
+// reads of resources, need to be authorized, as WithAuth's do, so it's
+// connected to, and its tools listed, without a token, as some servers do,
+// such as Google's. A call's challenge says the metadata of another
+// resource, as Google's do.
+func WithCallAuth() Opt {
+	return func(o *opt) {
+		o.auth, o.calls = true, true
+	}
+}
+
 // WithTokenLifetime makes the tokens the server issues, when it needs to
 // be authorized, last the seconds, such as 5, which is so short that a
 // client refreshes them before they're used

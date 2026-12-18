@@ -9,7 +9,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/mutablelogic/go-auth v0.0.24
+	github.com/mutablelogic/go-auth v0.0.25
 	github.com/mutablelogic/go-client v1.5.1
 	github.com/mutablelogic/go-filer v0.6.0
 	github.com/mutablelogic/go-metadata v1.1.15
