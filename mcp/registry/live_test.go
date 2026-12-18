@@ -84,12 +84,13 @@ func Test_AuthorizeLive(t *testing.T) {
 
 func Test_CreateNamedLive(t *testing.T) {
 	// Each server's connector is named after it, as the metadata of how
-	// it's authorized says, as it needs to be, unless -short
+	// it's authorized says, as it needs to be, unless -short, without
+	// templates, which a connector of one is named after instead
 	if testing.Short() {
 		t.Skip("calls public MCP servers")
 	}
 	ctx := t.Context()
-	r, err := registry.New(registry.WithName("go-llm-test", ""))
+	r, err := registry.New(registry.WithName("go-llm-test", ""), registry.WithTemplates())
 	require.NoError(t, err)
 	for _, server := range liveServers {
 		t.Run(server.url, func(t *testing.T) {

@@ -21,13 +21,20 @@ const maxNames = 100
 // PRIVATE METHODS
 
 // createNamed creates the connector, which has no name, named after its
-// server, and with a number added, such as github-2, when the name is
-// another connector's
+// template, when it's of one, as some servers' names are all the same,
+// such as Google's StatelessServer, or otherwise its server, and with a
+// number added, such as github-2, when the name is another connector's
 func (r *Registry) createNamed(ctx context.Context, connector schema.Connector) (*schema.Connector, error) {
 	if err := connector.ConnectorMeta.Validate(); err != nil {
 		return nil, err
 	}
-	base := schema.ConnectorName(r.serverName(ctx, connector.ConnectorMeta))
+	var base string
+	if template := r.templateOf(connector.URL); template != nil {
+		base = schema.ConnectorName(template.Name)
+	}
+	if base == "" {
+		base = schema.ConnectorName(r.serverName(ctx, connector.ConnectorMeta))
+	}
 	for n := 1; n <= maxNames; n++ {
 		connector.Name = schema.NumberedName(base, n)
 		created, err := r.create(ctx, connector)

@@ -86,7 +86,12 @@ func (r *Registry) connectNamespace(c *client.Client, server *sdkmcp.Implementat
 		r.log().Warn("connector's tools not listed", "connector", name, "error", err.Error())
 		return
 	}
+	// Its server's title, or its template's description, as some servers'
+	// names say nothing, such as Google's StatelessServer, or its name
 	description := server.Title
+	if template := r.templateOf(connector.URL); description == "" && template != nil {
+		description = template.Description
+	}
 	if description == "" {
 		description = server.Name
 	}

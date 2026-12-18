@@ -142,6 +142,18 @@ func (r *Registry) templateIcon(connector schema.Connector) string {
 	return ""
 }
 
+// templateOf returns the template of the server at the URL, or nil, when
+// it's no template's
+func (r *Registry) templateOf(rawURL string) *schema.ConnectorTemplate {
+	url := sameURL(rawURL)
+	for i := range r.templates {
+		if sameURL(r.templates[i].URL) == url {
+			return &r.templates[i]
+		}
+	}
+	return nil
+}
+
 // serverIcon returns the icon the server sent, as it was connected, which
 // is a data URL of an image, rather than one elsewhere, which would be
 // fetched from the server's domain, preferring one for a light background,
