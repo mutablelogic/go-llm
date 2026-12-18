@@ -65,6 +65,7 @@ func Test_Authorize(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "S256", u.Query().Get("code_challenge_method"))
 	assert.Equal(t, server.URL, u.Query().Get("resource"))
+	assert.Equal(t, "offline", u.Query().Get("access_type"), "a refresh token is asked for, as Google needs")
 	redirect, err := server.Approve(authorizeURL)
 	require.NoError(t, err)
 	to, err := url.Parse(redirect)
