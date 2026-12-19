@@ -28,7 +28,7 @@ description: |
   person is notified, or alerted.
 
 opt:
-  max_iterations: 20
+  max_iterations: 50
 
 system: |
   The person shared where they are, from their browser, or a chat, and

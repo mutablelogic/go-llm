@@ -26,7 +26,7 @@ description: |
   notified, or alerted.
 
 opt:
-  max_iterations: 20
+  max_iterations: 50
 
 system: |
   You carry out an event which was scheduled earlier, such as a reminder,

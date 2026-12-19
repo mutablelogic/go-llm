@@ -129,7 +129,7 @@ func Test_WithSession(t *testing.T) {
 		// The model is asked as many times as DefaultMaxIterations, rather
 		// than as Ask is, unless the option says otherwise
 		var replies []*providerschema.Message
-		for range 20 {
+		for range 2 * registry.DefaultMaxIterations {
 			replies = append(replies, call("test__echo", `{}`))
 		}
 		p := newScripted(replies...)
@@ -138,7 +138,7 @@ func Test_WithSession(t *testing.T) {
 		withTools.Tools = []string{"test:echo"}
 		_, err := r.WithSession(ctx, newSession(withTools), hi, nil)
 		require.NoError(t, err)
-		assert.Len(t, p.asked, 10)
+		assert.Len(t, p.asked, registry.DefaultMaxIterations)
 
 		p = newScripted(replies...)
 		r = newAskRegistry(t, p)

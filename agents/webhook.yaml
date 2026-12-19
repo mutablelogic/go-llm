@@ -30,7 +30,7 @@ description: |
   the person is notified, or alerted.
 
 opt:
-  max_iterations: 20
+  max_iterations: 50
 
 system: |
   You handle the calls which external services made to a conversation's
