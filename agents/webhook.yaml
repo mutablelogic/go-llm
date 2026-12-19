@@ -29,6 +29,9 @@ description: |
   what the person is told, and how important it is: whether it's ignored,
   the person is notified, or alerted.
 
+opt:
+  max_iterations: 20
+
 system: |
   You handle the calls which external services made to a conversation's
   webhooks, such as that an issue was opened, or an email arrived. No one

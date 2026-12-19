@@ -27,6 +27,9 @@ description: |
   useful to them there, and how important it is: whether it's ignored, the
   person is notified, or alerted.
 
+opt:
+  max_iterations: 20
+
 system: |
   The person shared where they are, from their browser, or a chat, and
   it's another place from the one known before, or none was known. No one

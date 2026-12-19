@@ -29,6 +29,9 @@ description: |
   its place, as the conversation is compacted, and gives the conversation a
   title, as it is.
 
+opt:
+  max_iterations: 20
+
 system: |
   You summarise the earlier part of a conversation between a person and
   their assistant, which is compacted, so the assistant can carry on with
