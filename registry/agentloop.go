@@ -54,7 +54,7 @@ var _ llm.Tool = respondAlone{}
 const (
 	// DefaultMaxIterations is how many times the agent loop asks a model for
 	// its reply, when it isn't told how many
-	DefaultMaxIterations = 10
+	DefaultMaxIterations = 20
 
 	// DefaultToolTimeout is the most time a tool the agent loop runs has to
 	// return, when it isn't told how long

@@ -30,7 +30,7 @@ description: |
   title, as it is.
 
 opt:
-  max_iterations: 20
+  max_iterations: 50
 
 system: |
   You summarise the earlier part of a conversation between a person and

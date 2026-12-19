@@ -55,6 +55,6 @@ Run `llm <command> --help` for its flags. Model options are given with `--opt`, 
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `max_iterations` | 10, or 3 for `ask` | How many times the model is asked before it must reply |
+| `max_iterations` | 20, or 3 for `ask` | How many times the model is asked before it must reply |
 | `max_depth` | 3 | How deeply agents can call agents |
 | `tool_timeout` | `30s` | How long a tool has to return |

@@ -42,9 +42,9 @@ func Test_Agents(t *testing.T) {
 			_, err = meta.JSONSchema()
 			require.NoError(t, err)
 			if meta.Name != "translate" {
-				// It's asked twice as many times as the default, as it calls
-				// tools, which translate doesn't
-				assert.JSONEq(t, "20", string(meta.Opt[llm.MaxIterationsKey]))
+				// It's asked more times than the default, as it calls tools,
+				// which translate doesn't
+				assert.JSONEq(t, "50", string(meta.Opt[llm.MaxIterationsKey]))
 			}
 			input, ok := examples[meta.Name]
 			require.True(t, ok, "an example input of %q", meta.Name)
