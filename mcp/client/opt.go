@@ -133,7 +133,8 @@ func WithTokenSource(tokens oauth2.TokenSource) Opt {
 
 // WithRequired makes the client need to be authorized, as the challenge,
 // of a call of a client of the server it replaces, says, so it isn't
-// connected, as Required says, until it's signed in to, and replaced
+// connected without a token, as Required says, unless it has one, with
+// WithTokenSource
 func WithRequired(challenge *authclient.AuthError) Opt {
 	return func(o *opt) error {
 		o.required = challenge

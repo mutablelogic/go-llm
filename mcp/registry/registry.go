@@ -648,7 +648,7 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 			r.disconnectNamespace(connector.Name, c)
 			if challenge := c.Required(); challenge != nil {
 				// A call needed it to be signed in to, which it's kept,
-				// and said, as it isn't connected again until it is
+				// and said, as it isn't connected again without a token
 				r.setRequired(connector, challenge)
 				r.publishAuthRequired(connector.Name, c, err)
 			}
@@ -660,9 +660,7 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 	}))
 	if tokens := r.tokenSource(connector); tokens != nil {
 		opts = append(opts, client.WithTokenSource(tokens))
-	}
-	if challenge := r.requiredOf(connector); challenge != nil {
-		// A call needed it to be signed in to, which it hasn't been since
+	} else if challenge := r.requiredOf(connector); challenge != nil {
 		opts = append(opts, client.WithRequired(challenge))
 	}
 	var err error

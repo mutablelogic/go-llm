@@ -49,8 +49,7 @@ type Client struct {
 
 	// The challenge of a call which wasn't authorized, as it had no token,
 	// such as by a server which lists its tools to anyone, but whose tools
-	// need a person to sign in, or its token couldn't be refreshed, which
-	// it isn't connected again until it's signed in to
+	// need a person to sign in, which it isn't connected again without
 	required atomic.Pointer[authclient.AuthError]
 
 	// The session with the server, once it's connected, and the error of
@@ -120,7 +119,7 @@ func New(endpoint string, opts ...Opt) (*Client, error) {
 		toolsChanged:   o.toolsChanged,
 		tokens:         o.tokens,
 	}
-	if o.required != nil {
+	if o.required != nil && o.tokens == nil {
 		c.required.Store(o.required)
 	}
 	return c, nil

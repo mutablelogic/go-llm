@@ -202,21 +202,20 @@ func Test_AuthorizeExpired(t *testing.T) {
 	require.NoError(t, err)
 	run(t, r)
 
-	signIn := func() time.Time {
+	signIn := func() string {
 		t.Helper()
 		authorizeURL, err := r.Authorize(ctx, "secure", "http://localhost:8084/api"+registry.CallbackPath)
 		require.NoError(t, err)
 		redirect, err := server.Approve(authorizeURL)
 		require.NoError(t, err)
-		signed := time.Now()
 		_, err = r.Callback(ctx, mustQuery(t, redirect, "state"), mustQuery(t, redirect, "code"), "")
 		require.NoError(t, err)
 		require.Eventually(t, func() bool { return toolCount(t, tk, "secure") == 1 }, 5*time.Second, 5*time.Millisecond)
-		return signed
+		return authorizeURL
 	}
 	_, err = r.CreateConnector(ctx, connector("secure", server.URL))
 	require.NoError(t, err)
-	signed := signIn()
+	signIn()
 	credential, err := credentials.credential(t, "secure")
 	require.NoError(t, err)
 	require.Empty(t, credential.Token.RefreshToken)
@@ -225,7 +224,7 @@ func Test_AuthorizeExpired(t *testing.T) {
 
 	// Once it's expired, its call needs it to be signed in to, and it's
 	// disconnected, with its tools cleared, and isn't connected again
-	time.Sleep(time.Until(signed.Add(2500 * time.Millisecond)))
+	require.Eventually(t, func() bool { return !credential.Token.Valid() }, 5*time.Second, 10*time.Millisecond)
 	_, err = tk.CallTool(ctx, "secure:echo", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "needs to be authorized")
@@ -236,8 +235,13 @@ func Test_AuthorizeExpired(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	assert.False(t, status(t, r, "secure").Connected, "it isn't connected again, until it's signed in to")
 
-	// It's signed in to again, and its calls are authorized
-	signIn()
+	// It's signed in to again, with the scopes it was granted, which its
+	// server doesn't list, and its calls are authorized
+	credential.Scopes = []string{"tasks"}
+	data, err := json.Marshal(credential)
+	require.NoError(t, err)
+	credentials.put(registry.CredentialKey("secure"), string(data))
+	assert.Equal(t, "tasks", mustQuery(t, signIn(), "scope"))
 	_, err = tk.CallTool(ctx, "secure:echo", nil)
 	require.NoError(t, err)
 }

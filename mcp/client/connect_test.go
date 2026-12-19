@@ -280,6 +280,7 @@ func Test_UnrefreshableToken(t *testing.T) {
 			require.NoError(t, c.Connect(ctx))
 			_, err = c.CallTool(ctx, "echo", nil)
 			require.NoError(t, err)
+			assert.Nil(t, c.Required())
 
 			// Once it's expired, a call needs it to be signed in to again,
 			// so it's disconnected, and isn't connected again. Over SSE, the
@@ -296,4 +297,28 @@ func Test_UnrefreshableToken(t *testing.T) {
 			assert.False(t, c.Connected())
 		})
 	}
+}
+
+func Test_UnauthorizedWithToken(t *testing.T) {
+	ctx := t.Context()
+
+	// A call which isn't authorized, with a token, which can be refreshed,
+	// such as one which the server stopped accepting before it expired,
+	// doesn't need it to be signed in to, so it's connected again, as the
+	// token is refreshed, once it expires
+	server := test.NewServer(t, test.WithCallAuth())
+	sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return &sdkmcp.CallToolResult{}, nil, nil
+	})
+	tokens := tokenFunc(func() (*oauth2.Token, error) {
+		return &oauth2.Token{AccessToken: "unknown", TokenType: "Bearer"}, nil
+	})
+	c, err := New(server.URL, WithName("test", "1.0"), WithTokenSource(tokens))
+	require.NoError(t, err)
+	require.NoError(t, c.Connect(ctx))
+	_, err = c.CallTool(ctx, "echo", nil)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "needs to be authorized")
+	assert.Nil(t, c.Required())
+	require.Eventually(t, func() bool { return c.Connect(ctx) == nil && c.Connected() }, 5*time.Second, 10*time.Millisecond)
 }

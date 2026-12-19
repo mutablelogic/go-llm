@@ -33,9 +33,11 @@ var _ http.RoundTripper = (*sameOrigin)(nil)
 
 // call is a call of a tool, or a prompt, or a read of a resource, whose
 // requests have it in their context, so the challenge of one which isn't
-// authorized is the call's, rather than another request's
+// authorized is the call's, rather than another request's, as is that of
+// a token which can't be refreshed, which it couldn't be sent with
 type call struct {
 	challenge atomic.Pointer[authclient.AuthError]
+	refused   atomic.Pointer[authclient.AuthError]
 }
 
 // callKey is the key of a call in its requests' context
@@ -120,7 +122,7 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 				challenge := &authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}}
 				t.client.challenge.Store(challenge)
 				if call := callOf(req.Context()); call != nil {
-					call.challenge.Store(challenge)
+					call.refused.Store(challenge)
 				}
 			}
 			return nil, llm.ErrServiceUnavailable.Withf("token: %v", err)

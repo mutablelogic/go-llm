@@ -107,6 +107,15 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	scopes := metadata.Resource.ScopesSupported
 	if challenge := c.Challenge(); challenge != nil && challenge.Get("scope") != "" {
 		scopes = strings.Fields(challenge.Get("scope"))
+	} else if existing, err := r.getCredential(ctx, name); err == nil && existing.URL == connector.URL && existing.Issuer == server.Issuer {
+		// It's signed in to again, such as as its token can't be refreshed,
+		// with the scopes it was granted, which a server which says them
+		// only in a challenge doesn't list
+		for _, scope := range existing.Scopes {
+			if !slices.Contains(scopes, scope) {
+				scopes = append(slices.Clip(scopes), scope)
+			}
+		}
 	}
 
 	// Its client, which is the connector's, when it has one, as its
