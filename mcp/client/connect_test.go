@@ -7,16 +7,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	// Packages
 	jsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	goauth "github.com/mutablelogic/go-auth"
 	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	client "github.com/mutablelogic/go-client"
 	llm "github.com/mutablelogic/go-llm"
 	test "github.com/mutablelogic/go-llm/mcp/test"
+	oauth2 "golang.org/x/oauth2"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -242,6 +245,51 @@ func Test_Unauthorized(t *testing.T) {
 			assert.Contains(t, err.Error(), "needs to be authorized")
 			assert.NotNil(t, c.Required())
 			require.Eventually(t, func() bool { return !c.Connected() }, 5*time.Second, 5*time.Millisecond)
+			err = c.Connect(ctx)
+			require.Error(t, err)
+			assert.NotNil(t, authclient.AsAuthError(err), "it says how it's authorized")
+		})
+	}
+}
+
+func Test_UnrefreshableToken(t *testing.T) {
+	ctx := t.Context()
+
+	for name, sse := range map[string]bool{"Streamable": false, "SSE": true} {
+		t.Run(name, func(t *testing.T) {
+			var opts []test.Opt
+			if sse {
+				opts = append(opts, test.WithSSE())
+			}
+			server := test.NewServer(t, opts...)
+			sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+				return &sdkmcp.CallToolResult{}, nil, nil
+			})
+
+			// A token which expires, and has no refresh token, as Google's
+			// can, as go-auth's refresher says
+			var expired atomic.Bool
+			tokens := tokenFunc(func() (*oauth2.Token, error) {
+				if expired.Load() {
+					return nil, goauth.ErrBadParameter.With("the token has expired, and can't be refreshed")
+				}
+				return &oauth2.Token{AccessToken: "token", TokenType: "Bearer"}, nil
+			})
+			c, err := New(server.URL, WithName("test", "1.0"), WithTokenSource(tokens))
+			require.NoError(t, err)
+			require.NoError(t, c.Connect(ctx))
+			_, err = c.CallTool(ctx, "echo", nil)
+			require.NoError(t, err)
+
+			// Once it's expired, a call needs it to be signed in to again,
+			// so it's disconnected, and isn't connected again
+			expired.Store(true)
+			_, err = c.CallTool(ctx, "echo", nil)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "needs to be authorized")
+			assert.NotNil(t, c.Required())
+			require.Eventually(t, func() bool { return !c.Connected() }, 5*time.Second, 5*time.Millisecond)
+			expired.Store(false)
 			err = c.Connect(ctx)
 			require.Error(t, err)
 			assert.NotNil(t, authclient.AsAuthError(err), "it says how it's authorized")

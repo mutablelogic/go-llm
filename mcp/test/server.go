@@ -37,12 +37,13 @@ type Server struct {
 type Opt func(*opt)
 
 type opt struct {
-	sse      bool
-	ping     json.RawMessage
-	auth     bool
-	calls    bool
-	lifetime int
-	icons    []sdkmcp.Icon
+	sse       bool
+	ping      json.RawMessage
+	auth      bool
+	calls     bool
+	lifetime  int
+	norefresh bool
+	icons     []sdkmcp.Icon
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -89,6 +90,7 @@ func NewServer(t *testing.T, opts ...Opt) *Server {
 			self.auth.lifetime = o.lifetime
 		}
 		self.auth.calls = o.calls
+		self.auth.norefresh = o.norefresh
 	}
 	self.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		self.mu.Lock()
@@ -177,6 +179,15 @@ func WithCallAuth() Opt {
 func WithTokenLifetime(seconds int) Opt {
 	return func(o *opt) {
 		o.lifetime = seconds
+	}
+}
+
+// WithoutRefreshTokens makes the server issue tokens without refresh
+// tokens, as Google does, when it's signed in to again, without consent,
+// so a token can't be refreshed, once it expires
+func WithoutRefreshTokens() Opt {
+	return func(o *opt) {
+		o.norefresh = true
 	}
 }
 

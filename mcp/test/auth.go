@@ -30,6 +30,7 @@ type auth struct {
 	refreshed int                 // How many tokens were refreshed
 	lifetime  int                 // How many seconds a token lasts
 	calls     bool                // Only calls need to be authorized
+	norefresh bool                // No refresh tokens are issued
 }
 
 // grant is a code which was approved, for a client, its redirect URI, and
@@ -238,7 +239,12 @@ func (a *auth) token(w http.ResponseWriter, r *http.Request) {
 	a.n++
 	access, refresh := fmt.Sprintf("access-%d", a.n), fmt.Sprintf("refresh-%d", a.n)
 	a.tokens[access], a.refreshes[refresh] = true, resource
-	writeJSON(w, http.StatusOK, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": a.lifetime, "refresh_token": refresh})
+	body := map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": a.lifetime, "refresh_token": refresh}
+	if a.norefresh {
+		delete(a.refreshes, refresh)
+		delete(body, "refresh_token")
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // writeJSON writes the value, as JSON, with the status

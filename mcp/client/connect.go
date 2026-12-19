@@ -89,8 +89,8 @@ func (c *Client) Connect(ctx context.Context) error {
 func (c *Client) connect(ctx context.Context, a *attempt) (*sdkmcp.Implementation, error) {
 	c.challenge.Store(nil)
 	if required := c.required.Load(); required != nil {
-		// A call needed it to be authorized, so it isn't connected again
-		// without a token, which another client of the server has
+		// A call needed it to be authorized, so it isn't connected again,
+		// until it's signed in to, which another client of the server is
 		c.challenge.Store(required)
 		return nil, c.failed(a, llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, required), true)
 	}
@@ -311,14 +311,14 @@ func (c *Client) keepAlive(session *sdkmcp.ClientSession, interval time.Duration
 }
 
 // unauthorized ends the session, when the call's own request wasn't
-// authorized, and the client has no token, so it's disconnected, with the
-// server's challenge, which says it needs a person to sign in, and isn't
-// connected again, without a token, unless it's no longer the session,
+// authorized, as the client has no token, or its token can't be refreshed,
+// so it's disconnected, with the challenge, which says it needs a person to
+// sign in, and isn't connected again, unless it's no longer the session,
 // such as once it's been disconnected. Returns the error, which says so,
 // or the call's error, as it is.
 func (c *Client) unauthorized(session *sdkmcp.ClientSession, call *call, err error) error {
 	challenge := call.challenge.Load()
-	if err == nil || c.tokens != nil || challenge == nil {
+	if err == nil || challenge == nil {
 		return err
 	}
 	err = llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, challenge)
@@ -336,7 +336,8 @@ func (c *Client) unauthorized(session *sdkmcp.ClientSession, call *call, err err
 }
 
 // Required returns the challenge of a call which wasn't authorized, as the
-// client has no token, which it isn't connected again without, or nil
+// client has no token, or its token can't be refreshed, which it isn't
+// connected again until it's signed in to, or nil
 func (c *Client) Required() *authclient.AuthError {
 	return c.required.Load()
 }

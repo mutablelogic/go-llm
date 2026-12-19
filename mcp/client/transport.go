@@ -10,6 +10,7 @@ import (
 
 	// Packages
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	goauth "github.com/mutablelogic/go-auth"
 	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	llm "github.com/mutablelogic/go-llm"
 	oauth2 "golang.org/x/oauth2"
@@ -113,9 +114,14 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			if rejected(err) {
 				// Its token can't be refreshed, as the authorization server
-				// rejected it, such as when it was revoked, so it needs to be
-				// authorized again, rather than tried again
-				t.client.challenge.Store(&authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}})
+				// rejected it, such as when it was revoked, or it has no
+				// refresh token, so it needs to be authorized again, rather
+				// than tried again
+				challenge := &authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}}
+				t.client.challenge.Store(challenge)
+				if call := callOf(req.Context()); call != nil {
+					call.challenge.Store(challenge)
+				}
 			}
 			return nil, llm.ErrServiceUnavailable.Withf("token: %v", err)
 		}
@@ -174,12 +180,16 @@ func originOf(rawURL string) string {
 }
 
 // rejected returns true when the error is the authorization server's
-// rejection of a token's refresh, or of the client, which trying again
-// doesn't change, rather than one, such as a timeout, which it can
+// rejection of a token's refresh, or of the client, or go-auth's, as an
+// expired token has no refresh token, which trying again doesn't change,
+// rather than one, such as a timeout, which it can
 func rejected(err error) bool {
 	var retrieve *oauth2.RetrieveError
 	if !errors.As(err, &retrieve) {
-		return false
+		// go-auth's refresher says a token which can't be refreshed, or
+		// whose refresh is refused, is a bad parameter, and one which
+		// failed, such as with a timeout, is unavailable
+		return errors.Is(err, goauth.ErrBadParameter)
 	}
 	switch retrieve.ErrorCode {
 	case "invalid_grant", "invalid_client", "unauthorized_client":

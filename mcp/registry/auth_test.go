@@ -66,6 +66,7 @@ func Test_Authorize(t *testing.T) {
 	assert.Equal(t, "S256", u.Query().Get("code_challenge_method"))
 	assert.Equal(t, server.URL, u.Query().Get("resource"))
 	assert.Equal(t, "offline", u.Query().Get("access_type"), "a refresh token is asked for, as Google needs")
+	assert.Equal(t, "consent", u.Query().Get("prompt"), "it's consented to, so Google issues a refresh token, each time")
 	redirect, err := server.Approve(authorizeURL)
 	require.NoError(t, err)
 	to, err := url.Parse(redirect)
@@ -178,6 +179,66 @@ func Test_AuthorizeCalls(t *testing.T) {
 	require.Eventually(t, func() bool { return toolCount(t, tk, "calendar") == 1 }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, schema.AuthAuthorized, status(t, r, "calendar").Auth)
 	_, err = tk.CallTool(ctx, "calendar:echo", nil)
+	require.NoError(t, err)
+}
+
+func Test_AuthorizeExpired(t *testing.T) {
+	// A token which can't be refreshed, as it has no refresh token, as
+	// Google's can, needs it to be signed in to again, once it expires,
+	// as a call says, rather than its calls failing
+	setInterval(t, &registry.RetryInterval, 20*time.Millisecond)
+	setInterval(t, &registry.ConnectJitter, 10*time.Millisecond)
+	ctx := t.Context()
+	// It's valid for two seconds, as oauth2 has a token expire ten
+	// seconds early
+	server := test.NewServer(t, test.WithCallAuth(), test.WithoutRefreshTokens(), test.WithTokenLifetime(12))
+	sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return &sdkmcp.CallToolResult{}, nil, nil
+	})
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	credentials := newSecrets(nil)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithCredentialsProvider(credentials), registry.WithName("test", "1.0"))
+	require.NoError(t, err)
+	run(t, r)
+
+	signIn := func() time.Time {
+		t.Helper()
+		authorizeURL, err := r.Authorize(ctx, "secure", "http://localhost:8084/api"+registry.CallbackPath)
+		require.NoError(t, err)
+		redirect, err := server.Approve(authorizeURL)
+		require.NoError(t, err)
+		signed := time.Now()
+		_, err = r.Callback(ctx, mustQuery(t, redirect, "state"), mustQuery(t, redirect, "code"), "")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return toolCount(t, tk, "secure") == 1 }, 5*time.Second, 5*time.Millisecond)
+		return signed
+	}
+	_, err = r.CreateConnector(ctx, connector("secure", server.URL))
+	require.NoError(t, err)
+	signed := signIn()
+	credential, err := credentials.credential(t, "secure")
+	require.NoError(t, err)
+	require.Empty(t, credential.Token.RefreshToken)
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
+	require.NoError(t, err)
+
+	// Once it's expired, its call needs it to be signed in to, and it's
+	// disconnected, with its tools cleared, and isn't connected again
+	time.Sleep(time.Until(signed.Add(2500 * time.Millisecond)))
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "needs to be authorized")
+	require.Eventually(t, func() bool {
+		s := status(t, r, "secure")
+		return !s.Connected && s.Auth == schema.AuthRequired && toolCount(t, tk, "secure") == 0
+	}, 5*time.Second, 5*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "secure").Connected, "it isn't connected again, until it's signed in to")
+
+	// It's signed in to again, and its calls are authorized
+	signIn()
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
 	require.NoError(t, err)
 }
 
