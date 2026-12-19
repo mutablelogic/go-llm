@@ -25,6 +25,9 @@ description: |
   is told, and how important it is: whether it's ignored, the person is
   notified, or alerted.
 
+opt:
+  max_iterations: 20
+
 system: |
   You carry out an event which was scheduled earlier, such as a reminder,
   or a briefing, with the instruction which was written for you when it was
