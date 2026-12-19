@@ -197,9 +197,17 @@ func Test_AuthorizeTemplate(t *testing.T) {
 	require.NoError(t, err)
 	b := broadcaster.New()
 	ch := watch(t, b)
-	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(newSecrets(nil)), registry.WithName("test", "1.0"), registry.WithTemplates(schema.ConnectorTemplate{Name: "Calendar", URL: server.URL, SignIn: true}))
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(newSecrets(map[string]string{"OTHER_CLIENT_ID": "other"})), registry.WithName("test", "1.0"), registry.WithTemplates(schema.ConnectorTemplate{Name: "Calendar", URL: server.URL, SignIn: true}))
 	require.NoError(t, err)
 	run(t, r)
+
+	// One with another client, such as one added by hand, without the
+	// template's, is connected, and asks once a call fails
+	other := connector("other", server.URL)
+	other.ClientIDCredential = "OTHER_CLIENT_ID"
+	_, err = r.CreateConnector(ctx, other)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return toolCount(t, tk, "other") == 1 }, 5*time.Second, 5*time.Millisecond)
 
 	_, err = r.CreateConnector(ctx, connector("calendar", server.URL))
 	require.NoError(t, err)

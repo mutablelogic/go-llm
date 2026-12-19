@@ -663,15 +663,14 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 			r.refreshNamespace(connector.Name)
 		}
 	}))
-	tokens := r.tokenSource(connector)
-	if tokens != nil {
+	if tokens := r.tokenSource(connector); tokens != nil {
 		opts = append(opts, client.WithTokenSource(tokens))
 	} else if challenge := r.requiredOf(connector); challenge != nil {
 		opts = append(opts, client.WithRequired(challenge))
-	} else if template := r.templateOf(connector.URL); tokens == nil && template != nil && template.SignIn {
-		// Its template says its tools need it to be signed in to, though
-		// its server lists them to anyone, so it's signed in to first,
-		// rather than once a call fails
+	} else if template := r.templateOf(connector.URL); template != nil && template.SignIn && connector.ClientIDCredential == template.ClientIDCredential {
+		// Its template, whose client it's signed in to with, says its tools
+		// need it to be signed in to, though its server lists them to
+		// anyone, so it's signed in to first, rather than once a call fails
 		opts = append(opts, client.WithRequired(&authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error_description": {"its tools need a person to sign in"}}}))
 	}
 	var err error
