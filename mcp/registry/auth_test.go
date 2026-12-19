@@ -182,6 +182,58 @@ func Test_AuthorizeCalls(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func Test_AuthorizeTemplate(t *testing.T) {
+	// A server whose template says its tools need a person to sign in,
+	// though it lists them to anyone, as Google's do, needs to be signed in
+	// to as it's added, rather than once a call fails
+	setInterval(t, &registry.RetryInterval, 20*time.Millisecond)
+	setInterval(t, &registry.ConnectJitter, 10*time.Millisecond)
+	ctx := t.Context()
+	server := test.NewServer(t, test.WithCallAuth())
+	sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return &sdkmcp.CallToolResult{}, nil, nil
+	})
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	b := broadcaster.New()
+	ch := watch(t, b)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(newSecrets(nil)), registry.WithName("test", "1.0"), registry.WithTemplates(schema.ConnectorTemplate{Name: "Calendar", URL: server.URL, SignIn: true}))
+	require.NoError(t, err)
+	run(t, r)
+
+	_, err = r.CreateConnector(ctx, connector("calendar", server.URL))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		s := status(t, r, "calendar")
+		return !s.Connected && s.Auth == schema.AuthRequired
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		for _, event := range published(ch) {
+			var data schema.ConnectorEvent
+			if event.Action == eventschema.ChangeUpdate && event.Row == "calendar" && json.Unmarshal(event.Data, &data) == nil && data.Auth == schema.AuthRequired {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "its event says it needs to be signed in to")
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "calendar").Connected, "it isn't connected, until it's signed in to")
+	assert.Zero(t, toolCount(t, tk, "calendar"))
+
+	// It's signed in to, with the server's own metadata, and connected
+	authorizeURL, err := r.Authorize(ctx, "calendar", "http://localhost:8084/api"+registry.CallbackPath)
+	require.NoError(t, err)
+	assert.Equal(t, server.URL, mustQuery(t, authorizeURL, "resource"))
+	redirect, err := server.Approve(authorizeURL)
+	require.NoError(t, err)
+	_, err = r.Callback(ctx, mustQuery(t, redirect, "state"), mustQuery(t, redirect, "code"), "")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return toolCount(t, tk, "calendar") == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, schema.AuthAuthorized, status(t, r, "calendar").Auth)
+	_, err = tk.CallTool(ctx, "calendar:echo", nil)
+	require.NoError(t, err)
+}
+
 func Test_AuthorizeExpired(t *testing.T) {
 	// A token which can't be refreshed, as it has no refresh token, as
 	// Google's can, needs it to be signed in to again, once it expires,

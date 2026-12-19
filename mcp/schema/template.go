@@ -38,6 +38,7 @@ type ConnectorTemplate struct {
 	ClientSecretCredential string            `json:"client_secret_credential,omitempty" yaml:"client_secret_credential" help:"Name of the credential holding the client's secret" example:"GITHUB_CLIENT_SECRET" optional:""`
 	Icon                   string            `json:"icon,omitempty" yaml:"icon" help:"The file name of the server's logo, among the web UI's connector icons, at icon/connector/" example:"github.svg" optional:""`
 	AuthParams             map[string]string `json:"auth_params,omitempty" yaml:"auth_params" help:"Parameters added to the URL a person signs in at, with the template's client, such as prompt=consent, so Google issues a refresh token each time" optional:""`
+	SignIn                 bool              `json:"sign_in,omitempty" yaml:"sign_in" help:"The server's tools need a person to sign in, though it lists them to anyone, so it's signed in to before it's connected" optional:""`
 }
 
 // ConnectorTemplateList is the templates of the connectors which can be

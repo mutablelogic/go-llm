@@ -43,15 +43,17 @@
 # Google's sign-in doesn't register clients, and its MCP servers list their
 # tools to anyone, but need a person to sign in to call them, with one
 # client, whose Google Cloud project has each server's API, and its MCP API,
-# such as calendarmcp.googleapis.com, enabled. prompt=consent has Google issue
-# a refresh token at each sign-in, rather than only a person's first, to the
-# client, which the connectors share.
+# such as calendarmcp.googleapis.com, enabled. sign_in has each signed in to
+# as it's added, rather than once a call fails, and prompt=consent has Google
+# issue a refresh token at each sign-in, rather than only a person's first, to
+# the client, which the connectors share.
 - name: Google Calendar
   description: Calendars, events and free time, with Google's own MCP server
   url: https://calendarmcp.googleapis.com/mcp/v1
   icon: google-calendar.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  sign_in: true
   auth_params:
     prompt: consent
 
@@ -61,6 +63,7 @@
   icon: google-contacts.png
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  sign_in: true
   auth_params:
     prompt: consent
 
@@ -70,6 +73,7 @@
   icon: google-tasks.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  sign_in: true
   auth_params:
     prompt: consent
 
@@ -79,6 +83,7 @@
   icon: google-drive.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  sign_in: true
   auth_params:
     prompt: consent
 
@@ -88,6 +93,7 @@
   icon: gmail.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  sign_in: true
   auth_params:
     prompt: consent
 
