@@ -344,6 +344,19 @@ func (c *Client) unauthorized(session *sdkmcp.ClientSession, call *call, err err
 	return err
 }
 
+// require keeps the challenge of a call of the session which wasn't
+// authorized, as the client has no token, while it's still the session, so
+// it isn't connected again without one, even when the session ends before
+// the call returns, as the SDK can end it, once its request isn't
+// authorized
+func (c *Client) require(session *sdkmcp.ClientSession, challenge *authclient.AuthError) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session == session {
+		c.required.Store(challenge)
+	}
+}
+
 // Required returns the challenge of a call which wasn't authorized, as the
 // client has no token, which it isn't connected again without, or nil
 func (c *Client) Required() *authclient.AuthError {
@@ -368,7 +381,11 @@ func (c *Client) wait(session *sdkmcp.ClientSession) {
 	c.mu.Lock()
 	ended := c.session == session
 	if ended {
-		switch refused := c.refused.Load(); {
+		switch required, refused := c.required.Load(), c.refused.Load(); {
+		case required != nil && authclient.AsAuthError(c.err) == nil:
+			// A call wasn't authorized, without a token, which can end it
+			// before the call returns
+			err = llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, required)
 		case refused != nil && authclient.AsAuthError(c.err) == nil:
 			// Its token couldn't be refreshed, such as as a call's failed
 			// request ended it, as SSE's can, before the call returned

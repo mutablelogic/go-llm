@@ -31,11 +31,13 @@ type sameOrigin struct {
 
 var _ http.RoundTripper = (*sameOrigin)(nil)
 
-// call is a call of a tool, or a prompt, or a read of a resource, whose
-// requests have it in their context, so the challenge of one which isn't
-// authorized is the call's, rather than another request's, as is that of
-// a token which can't be refreshed, which it couldn't be sent with
+// call is a call of a tool, or a prompt, or a read of a resource, of a
+// session, whose requests have it in their context, so the challenge of
+// one which isn't authorized is the call's, rather than another request's,
+// as is that of a token which can't be refreshed, which it couldn't be
+// sent with
 type call struct {
+	session   *sdkmcp.ClientSession
 	challenge atomic.Pointer[authclient.AuthError]
 	refused   atomic.Pointer[authclient.AuthError]
 }
@@ -46,9 +48,10 @@ type callKey struct{}
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// withCall returns the context of a call's requests, and the call
-func withCall(ctx context.Context) (context.Context, *call) {
-	c := new(call)
+// withCall returns the context of a call's requests, of the session, and
+// the call
+func withCall(ctx context.Context, session *sdkmcp.ClientSession) (context.Context, *call) {
+	c := &call{session: session}
 	return context.WithValue(ctx, callKey{}, c), c
 }
 
@@ -139,8 +142,13 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		t.client.challenge.Store(challenge)
 		if call := callOf(req.Context()); call != nil {
-			// The call's own request, rather than another's
+			// The call's own request, rather than another's, which needs a
+			// client without a token to be signed in to, as it's said, while
+			// it's still the session, before the SDK can end it
 			call.challenge.Store(challenge)
+			if t.client.tokens == nil {
+				t.client.require(call.session, challenge)
+			}
 		}
 	}
 	return response, err

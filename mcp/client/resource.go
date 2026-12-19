@@ -68,7 +68,7 @@ func (c *Client) ReadResource(ctx context.Context, uri string) (*sdkmcp.ReadReso
 	if err != nil {
 		return nil, err
 	}
-	ctx, call := withCall(ctx)
+	ctx, call := withCall(ctx, session)
 	result, err := session.ReadResource(ctx, &sdkmcp.ReadResourceParams{URI: uri})
 	return result, c.unauthorized(session, call, err)
 }
@@ -176,7 +176,7 @@ func (c *Client) ReadResourceParams(ctx context.Context, params *sdkmcp.ReadReso
 	if err != nil {
 		return nil, err
 	}
-	ctx, call := withCall(ctx)
+	ctx, call := withCall(ctx, session)
 	result, err := session.ReadResource(ctx, params)
 	return result, c.unauthorized(session, call, err)
 }
