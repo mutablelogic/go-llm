@@ -107,6 +107,15 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	scopes := metadata.Resource.ScopesSupported
 	if challenge := c.Challenge(); challenge != nil && challenge.Get("scope") != "" {
 		scopes = strings.Fields(challenge.Get("scope"))
+	} else if existing, err := r.getCredential(ctx, name); err == nil && existing.URL == connector.URL && existing.Issuer == server.Issuer && existing.Resource == resource {
+		// It's signed in to again, such as as its token can't be refreshed,
+		// with the scopes it was granted, which a server which says them
+		// only in a challenge doesn't list
+		for _, scope := range existing.Scopes {
+			if !slices.Contains(scopes, scope) {
+				scopes = append(slices.Clip(scopes), scope)
+			}
+		}
 	}
 
 	// Its client, which is the connector's, when it has one, as its
@@ -152,8 +161,17 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 	}
 	// It asks for a refresh token, as Google issues one only when it's
 	// asked, with access_type=offline, which other servers ignore, as RFC
-	// 6749 has them ignore what they don't know
-	return config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource), oauth2.AccessTypeOffline), nil
+	// 6749 has them ignore what they don't know, and with its template's
+	// parameters, when it's signed in to with the template's client, such as
+	// Google's prompt=consent, as Google issues a refresh token only the
+	// first time a person consents to a client, which connectors share
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource), oauth2.AccessTypeOffline}
+	if template := r.templateOf(connector.URL); template != nil && template.ClientIDCredential == connector.ClientIDCredential {
+		for key, value := range template.AuthParams {
+			opts = append(opts, oauth2.SetAuthURLParam(key, value))
+		}
+	}
+	return config.AuthCodeURL(state, opts...), nil
 }
 
 // Callback completes the authorization the state is of, with the code, which

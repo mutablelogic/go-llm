@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	// Packages
+	goauth "github.com/mutablelogic/go-auth"
 	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	client "github.com/mutablelogic/go-client"
 	assert "github.com/stretchr/testify/assert"
@@ -139,6 +140,18 @@ func Test_RejectedRefresh(t *testing.T) {
 	require.Error(t, err)
 	assert.NotNil(t, authclient.AsAuthError(err), "it needs to be authorized: %v", err)
 	assert.NotNil(t, c.Challenge())
+	assert.Zero(t, requests.Load())
+
+	// Nor one which go-auth's refresher can't refresh, as it has no
+	// refresh token, as Google's can
+	expired := tokenFunc(func() (*oauth2.Token, error) {
+		return nil, goauth.ErrBadParameter.With("the token has expired, and can't be refreshed")
+	})
+	c, err = New(server.URL+"/mcp", WithTokenSource(expired))
+	require.NoError(t, err)
+	err = c.Connect(t.Context())
+	require.Error(t, err)
+	assert.NotNil(t, authclient.AsAuthError(err), "it needs to be authorized: %v", err)
 	assert.Zero(t, requests.Load())
 
 	// But not one which failed for another reason, such as a timeout,

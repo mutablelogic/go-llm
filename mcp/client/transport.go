@@ -10,6 +10,7 @@ import (
 
 	// Packages
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	goauth "github.com/mutablelogic/go-auth"
 	authclient "github.com/mutablelogic/go-auth/auth/httpclient"
 	llm "github.com/mutablelogic/go-llm"
 	oauth2 "golang.org/x/oauth2"
@@ -30,11 +31,15 @@ type sameOrigin struct {
 
 var _ http.RoundTripper = (*sameOrigin)(nil)
 
-// call is a call of a tool, or a prompt, or a read of a resource, whose
-// requests have it in their context, so the challenge of one which isn't
-// authorized is the call's, rather than another request's
+// call is a call of a tool, or a prompt, or a read of a resource, of a
+// session, whose requests have it in their context, so the challenge of
+// one which isn't authorized is the call's, rather than another request's,
+// as is that of a token which can't be refreshed, which it couldn't be
+// sent with
 type call struct {
+	session   *sdkmcp.ClientSession
 	challenge atomic.Pointer[authclient.AuthError]
+	refused   atomic.Pointer[authclient.AuthError]
 }
 
 // callKey is the key of a call in its requests' context
@@ -43,9 +48,10 @@ type callKey struct{}
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// withCall returns the context of a call's requests, and the call
-func withCall(ctx context.Context) (context.Context, *call) {
-	c := new(call)
+// withCall returns the context of a call's requests, of the session, and
+// the call
+func withCall(ctx context.Context, session *sdkmcp.ClientSession) (context.Context, *call) {
+	c := &call{session: session}
 	return context.WithValue(ctx, callKey{}, c), c
 }
 
@@ -113,9 +119,15 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			if rejected(err) {
 				// Its token can't be refreshed, as the authorization server
-				// rejected it, such as when it was revoked, so it needs to be
-				// authorized again, rather than tried again
-				t.client.challenge.Store(&authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}})
+				// rejected it, such as when it was revoked, or it has no
+				// refresh token, so it needs to be authorized again, rather
+				// than tried again
+				challenge := &authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}}
+				t.client.challenge.Store(challenge)
+				t.client.refused.Store(challenge)
+				if call := callOf(req.Context()); call != nil {
+					call.refused.Store(challenge)
+				}
 			}
 			return nil, llm.ErrServiceUnavailable.Withf("token: %v", err)
 		}
@@ -130,8 +142,13 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		t.client.challenge.Store(challenge)
 		if call := callOf(req.Context()); call != nil {
-			// The call's own request, rather than another's
+			// The call's own request, rather than another's, which needs a
+			// client without a token to be signed in to, as it's said, while
+			// it's still the session, before the SDK can end it
 			call.challenge.Store(challenge)
+			if t.client.tokens == nil {
+				t.client.require(call.session, challenge)
+			}
 		}
 	}
 	return response, err
@@ -174,12 +191,16 @@ func originOf(rawURL string) string {
 }
 
 // rejected returns true when the error is the authorization server's
-// rejection of a token's refresh, or of the client, which trying again
-// doesn't change, rather than one, such as a timeout, which it can
+// rejection of a token's refresh, or of the client, or go-auth's, as an
+// expired token has no refresh token, which trying again doesn't change,
+// rather than one, such as a timeout, which it can
 func rejected(err error) bool {
 	var retrieve *oauth2.RetrieveError
 	if !errors.As(err, &retrieve) {
-		return false
+		// go-auth's refresher says a token which can't be refreshed, or
+		// whose refresh is refused, is a bad parameter, and one which
+		// failed, such as with a timeout, is unavailable
+		return errors.Is(err, goauth.ErrBadParameter)
 	}
 	switch retrieve.ErrorCode {
 	case "invalid_grant", "invalid_client", "unauthorized_client":

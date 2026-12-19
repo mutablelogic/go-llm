@@ -47,6 +47,10 @@ type Client struct {
 	transport TransportFunc // Makes the transport of each connection, or nil
 	challenge atomic.Pointer[authclient.AuthError]
 
+	// The challenge of a token which couldn't be refreshed, since it was
+	// connected, so a session which ends says it needs to be signed in to
+	refused atomic.Pointer[authclient.AuthError]
+
 	// The challenge of a call which wasn't authorized, as it had no token,
 	// such as by a server which lists its tools to anyone, but whose tools
 	// need a person to sign in, which it isn't connected again without

@@ -66,6 +66,7 @@ func Test_Authorize(t *testing.T) {
 	assert.Equal(t, "S256", u.Query().Get("code_challenge_method"))
 	assert.Equal(t, server.URL, u.Query().Get("resource"))
 	assert.Equal(t, "offline", u.Query().Get("access_type"), "a refresh token is asked for, as Google needs")
+	assert.Empty(t, u.Query().Get("prompt"), "it's asked for consent only by its template")
 	redirect, err := server.Approve(authorizeURL)
 	require.NoError(t, err)
 	to, err := url.Parse(redirect)
@@ -179,6 +180,112 @@ func Test_AuthorizeCalls(t *testing.T) {
 	assert.Equal(t, schema.AuthAuthorized, status(t, r, "calendar").Auth)
 	_, err = tk.CallTool(ctx, "calendar:echo", nil)
 	require.NoError(t, err)
+}
+
+func Test_AuthorizeExpired(t *testing.T) {
+	// A token which can't be refreshed, as it has no refresh token, as
+	// Google's can, needs it to be signed in to again, once it expires,
+	// as a call says, rather than its calls failing
+	// It isn't connected again, by a retry, so its disconnection says it
+	// needs to be signed in to
+	setInterval(t, &registry.RetryInterval, time.Hour)
+	setInterval(t, &registry.ConnectJitter, 10*time.Millisecond)
+	ctx := t.Context()
+	// It's valid for two seconds, as oauth2 has a token expire ten
+	// seconds early
+	server := test.NewServer(t, test.WithCallAuth(), test.WithoutRefreshTokens(), test.WithTokenLifetime(12))
+	sdkmcp.AddTool(server.MCP, &sdkmcp.Tool{Name: "echo", Description: "Echo"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return &sdkmcp.CallToolResult{}, nil, nil
+	})
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	credentials := newSecrets(nil)
+	b := broadcaster.New()
+	ch := watch(t, b)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithBroadcaster(b), registry.WithCredentialsProvider(credentials), registry.WithName("test", "1.0"))
+	require.NoError(t, err)
+	run(t, r)
+
+	signIn := func() string {
+		t.Helper()
+		authorizeURL, err := r.Authorize(ctx, "secure", "http://localhost:8084/api"+registry.CallbackPath)
+		require.NoError(t, err)
+		redirect, err := server.Approve(authorizeURL)
+		require.NoError(t, err)
+		_, err = r.Callback(ctx, mustQuery(t, redirect, "state"), mustQuery(t, redirect, "code"), "")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return toolCount(t, tk, "secure") == 1 }, 5*time.Second, 5*time.Millisecond)
+		return authorizeURL
+	}
+	_, err = r.CreateConnector(ctx, connector("secure", server.URL))
+	require.NoError(t, err)
+	signIn()
+	credential, err := credentials.credential(t, "secure")
+	require.NoError(t, err)
+	require.Empty(t, credential.Token.RefreshToken)
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
+	require.NoError(t, err)
+
+	// Once it's expired, its call needs it to be signed in to, and it's
+	// disconnected, with its tools cleared, and isn't connected again
+	require.Eventually(t, func() bool { return !credential.Token.Valid() }, 5*time.Second, 10*time.Millisecond)
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "needs to be authorized")
+	require.Eventually(t, func() bool {
+		s := status(t, r, "secure")
+		return !s.Connected && s.Auth == schema.AuthRequired && toolCount(t, tk, "secure") == 0
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		for _, event := range published(ch) {
+			var data schema.ConnectorEvent
+			if event.Action == eventschema.ChangeUpdate && event.Row == "secure" && json.Unmarshal(event.Data, &data) == nil && data.Auth == schema.AuthRequired {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "its event says it needs to be signed in to")
+	time.Sleep(100 * time.Millisecond)
+	assert.False(t, status(t, r, "secure").Connected, "it isn't connected again, until it's signed in to")
+
+	// It's signed in to again, with the scopes it was granted, which its
+	// server doesn't list, and its calls are authorized
+	credential.Scopes = []string{"tasks"}
+	data, err := json.Marshal(credential)
+	require.NoError(t, err)
+	credentials.put(registry.CredentialKey("secure"), string(data))
+	assert.Equal(t, "tasks", mustQuery(t, signIn(), "scope"))
+	_, err = tk.CallTool(ctx, "secure:echo", nil)
+	require.NoError(t, err)
+}
+
+func Test_AuthorizeTemplateParams(t *testing.T) {
+	// A connector signed in to with its template's client is asked for its
+	// template's parameters, such as Google's prompt=consent, but one with
+	// another client isn't
+	setInterval(t, &registry.RetryInterval, time.Hour)
+	setInterval(t, &registry.ConnectJitter, 10*time.Millisecond)
+	ctx := t.Context()
+	server := test.NewServer(t, test.WithAuth())
+	tk, err := toolkit.New(ctx)
+	require.NoError(t, err)
+	r, err := registry.New(registry.WithToolkit(tk), registry.WithCredentialsProvider(newSecrets(map[string]string{"OTHER_CLIENT_ID": "other"})), registry.WithName("test", "1.0"), registry.WithTemplates(schema.ConnectorTemplate{Name: "Calendar", URL: server.URL, AuthParams: map[string]string{"prompt": "consent"}}))
+	require.NoError(t, err)
+	run(t, r)
+
+	_, err = r.CreateConnector(ctx, connector("calendar", server.URL))
+	require.NoError(t, err)
+	authorizeURL, err := r.Authorize(ctx, "calendar", "http://localhost:8084/api"+registry.CallbackPath)
+	require.NoError(t, err)
+	assert.Equal(t, "consent", mustQuery(t, authorizeURL, "prompt"))
+
+	other := connector("other", server.URL)
+	other.ClientIDCredential = "OTHER_CLIENT_ID"
+	_, err = r.CreateConnector(ctx, other)
+	require.NoError(t, err)
+	authorizeURL, err = r.Authorize(ctx, "other", "http://localhost:8084/api"+registry.CallbackPath)
+	require.NoError(t, err)
+	assert.Empty(t, mustQuery(t, authorizeURL, "prompt"))
 }
 
 func Test_AuthorizeRefresh(t *testing.T) {

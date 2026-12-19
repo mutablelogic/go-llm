@@ -43,13 +43,17 @@
 # Google's sign-in doesn't register clients, and its MCP servers list their
 # tools to anyone, but need a person to sign in to call them, with one
 # client, whose Google Cloud project has each server's API, and its MCP API,
-# such as calendarmcp.googleapis.com, enabled
+# such as calendarmcp.googleapis.com, enabled. prompt=consent has Google issue
+# a refresh token at each sign-in, rather than only a person's first, to the
+# client, which the connectors share.
 - name: Google Calendar
   description: Calendars, events and free time, with Google's own MCP server
   url: https://calendarmcp.googleapis.com/mcp/v1
   icon: google-calendar.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  auth_params:
+    prompt: consent
 
 - name: Google Contacts
   description: Your contacts, your organisation's directory and your profile, with Google's own MCP server
@@ -57,6 +61,8 @@
   icon: google-contacts.png
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  auth_params:
+    prompt: consent
 
 - name: Google Tasks
   description: Task lists and tasks, with Google's own MCP server
@@ -64,6 +70,8 @@
   icon: google-tasks.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  auth_params:
+    prompt: consent
 
 - name: Google Drive
   description: Files, shared drives, comments and sharing, with Google's own MCP server
@@ -71,6 +79,8 @@
   icon: google-drive.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  auth_params:
+    prompt: consent
 
 - name: Gmail
   description: Threads, messages, drafts and labels, with Google's own MCP server
@@ -78,6 +88,8 @@
   icon: gmail.svg
   client_id_credential: GOOGLE_CLIENT_ID
   client_secret_credential: GOOGLE_CLIENT_SECRET
+  auth_params:
+    prompt: consent
 
 # Canva's sign-in registers clients itself, so it needs no credentials, and
 # is always offered

@@ -651,6 +651,10 @@ func (r *Registry) newClient(connector schema.Connector) (*client.Client, error)
 				// and said, as it isn't connected again without a token
 				r.setRequired(connector, challenge)
 				r.publishAuthRequired(connector.Name, c, err)
+			} else if authclient.AsAuthError(err) != nil {
+				// Its token couldn't be refreshed, which it's said, at once,
+				// rather than as it's next connected
+				r.publishAuthRequired(connector.Name, c, err)
 			}
 		}
 	}), client.WithToolsChanged(func() {
