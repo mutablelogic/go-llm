@@ -782,7 +782,7 @@ func (bigTool) Run(context.Context, json.RawMessage) (any, error) {
 func Test_AgentLoopContext(t *testing.T) {
 	// The results of tools are truncated, so the model's context, which is
 	// the smaller of its input token limit and the context window option, is
-	// at most two thirds full, after the request and the reply, of 10 input
+	// at most nine tenths full, after the request and the reply, of 10 input
 	// and 5 output tokens, each result an equal share, but no fewer than 256
 	// tokens, and each truncation is said in the tool's session
 	ctx := context.Background()
@@ -815,11 +815,11 @@ func Test_AgentLoopContext(t *testing.T) {
 	tokens := func(result llm.ToolResult) int { return (len(result.Content) + 3) / 4 }
 
 	t.Run("ContextWindow", func(t *testing.T) {
-		// 4000 tokens, of which 2640 are filled, less 15 used
+		// 4000 tokens, of which 3600 are filled, less 15 used
 		results, lines := run(t, newScripted(bigs(1), text("Done")), llm.WithContextWindow(4000))
 		require.Len(t, results, 1)
-		assert.LessOrEqual(t, tokens(results[0]), 2625)
-		assert.Greater(t, tokens(results[0]), 2000)
+		assert.LessOrEqual(t, tokens(results[0]), 3585)
+		assert.Greater(t, tokens(results[0]), 3000)
 		if assert.Len(t, lines, 1) {
 			assert.Regexp(t, `^Shortened the tool's result from 98 KB to \d+ KB, to fit the conversation's memory window$`, lines[0])
 		}
@@ -831,8 +831,8 @@ func Test_AgentLoopContext(t *testing.T) {
 		p.input = types.Ptr(uint(2000))
 		results, _ := run(t, p, llm.WithContextWindow(4000))
 		require.Len(t, results, 1)
-		assert.LessOrEqual(t, tokens(results[0]), 1305)
-		assert.Greater(t, tokens(results[0]), 1000)
+		assert.LessOrEqual(t, tokens(results[0]), 1785)
+		assert.Greater(t, tokens(results[0]), 1500)
 
 		// The model is asked with its own limit, rather than the option
 		require.NotEmpty(t, p.asked)
@@ -861,17 +861,17 @@ func Test_AgentLoopContext(t *testing.T) {
 		results, lines := run(t, newScripted(bigs(2), text("Done")), llm.WithContextWindow(4000))
 		require.Len(t, results, 2)
 		for _, result := range results {
-			assert.LessOrEqual(t, tokens(result), 1312)
-			assert.Greater(t, tokens(result), 1000)
+			assert.LessOrEqual(t, tokens(result), 1793)
+			assert.Greater(t, tokens(result), 1500)
 		}
 		assert.Len(t, lines, 2)
 	})
 
 	t.Run("Full", func(t *testing.T) {
-		// The context is already two thirds full, so a result is the fewest
+		// The context is already nine tenths full, so a result is the fewest
 		// tokens
 		p := newScripted(bigs(1), text("Done"))
-		p.usage = &llm.Usage{InputTokens: 3000, OutputTokens: 5}
+		p.usage = &llm.Usage{InputTokens: 3700, OutputTokens: 5}
 		results, _ := run(t, p, llm.WithContextWindow(4000))
 		require.Len(t, results, 1)
 		assert.LessOrEqual(t, tokens(results[0]), 256)
@@ -909,7 +909,7 @@ func Test_AgentLoopContext(t *testing.T) {
 
 func Test_AgentLoopCompact(t *testing.T) {
 	// The conversation is compacted, so the model's context, of 4000 tokens,
-	// is at most two thirds full, without changing the caller's messages
+	// is at most nine tenths full, without changing the caller's messages
 	ctx := context.Background()
 	window := llm.WithContextWindow(4000)
 	big := strings.Repeat("a", 20_000)
@@ -1028,7 +1028,7 @@ func Test_AgentLoopCompact(t *testing.T) {
 		require.Len(t, sent, 6)
 		assert.Contains(t, string(sent[2].ToolResults()[0].Content), "[removed, to fit the model's context")
 		assert.Contains(t, string(sent[5].ToolResults()[0].Content), "more characters]")
-		assert.Less(t, len(sent[5].ToolResults()[0].Content), 4*2640)
+		assert.Less(t, len(sent[5].ToolResults()[0].Content), 4*3600)
 	})
 
 	t.Run("Loop", func(t *testing.T) {

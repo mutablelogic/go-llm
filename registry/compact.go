@@ -66,8 +66,10 @@ const (
 	DefaultToolResultLimit = 8192
 
 	// contextFill is the fraction of the model's context the agent loop fills,
-	// at most, so the rest is left for the model's reply, and what follows
-	contextFill = 0.66
+	// at most, so the rest is left for the model's reply, and what follows.
+	// It's more than the fraction a conversation is compacted at, with a
+	// summary, so it's summarised before its tools' results are cut short.
+	contextFill = 0.9
 
 	// minToolResultLimit is the fewest tokens of a tool's result the agent
 	// loop sends to the model, when its context is full
