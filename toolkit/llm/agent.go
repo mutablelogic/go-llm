@@ -73,7 +73,7 @@ func (*agentTool) Name() string {
 }
 
 func (*agentTool) Description() string {
-	return "Lists, gets, creates and updates agents, each of which is a tool, such as agent:<name>, which asks a model its prompt, with its input, and replies. It lists and gets the agents of the agent namespace, which it can create and update, and the built-in ones, of the builtin namespace, which can't be changed. Connectors' prompts aren't these. An agent which is created, or updated, is a tool from the next message."
+	return "Lists, gets, creates and updates agents, each of which is a tool, such as agent:<name>, which asks a model its prompt, with its input, and replies. It lists and gets the agents of the agent namespace, which it can create and update, and the built-in ones, of the builtin namespace, which can't be changed. Connectors' prompts aren't these. An agent which is created, or updated, is a tool from the next message. Suggest creating one, or create one when asked, for a task which will be asked for again, which is noisy, such as long listings or many tool calls, as an agent's own context keeps them out of the conversation, or which has a clear input and shape of reply. Not for one-offs, or for judgements about the person, rather than about data, which stay in the conversation."
 }
 
 func (*agentTool) InputSchema() *jsonschema.Schema {
