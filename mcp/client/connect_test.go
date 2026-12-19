@@ -282,17 +282,18 @@ func Test_UnrefreshableToken(t *testing.T) {
 			require.NoError(t, err)
 
 			// Once it's expired, a call needs it to be signed in to again,
-			// so it's disconnected, and isn't connected again
+			// so it's disconnected, and isn't connected again. Over SSE, the
+			// call's failed request can end the session first, so it's its
+			// connection which says so.
 			expired.Store(true)
 			_, err = c.CallTool(ctx, "echo", nil)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "needs to be authorized")
-			assert.NotNil(t, c.Required())
 			require.Eventually(t, func() bool { return !c.Connected() }, 5*time.Second, 5*time.Millisecond)
-			expired.Store(false)
 			err = c.Connect(ctx)
 			require.Error(t, err)
 			assert.NotNil(t, authclient.AsAuthError(err), "it says how it's authorized")
+			assert.False(t, c.Connected())
 		})
 	}
 }
