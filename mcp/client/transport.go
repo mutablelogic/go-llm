@@ -121,6 +121,7 @@ func (t *authorized) RoundTrip(req *http.Request) (*http.Response, error) {
 				// than tried again
 				challenge := &authclient.AuthError{Scheme: "Bearer", Params: url.Values{"error": {"invalid_token"}, "error_description": {err.Error()}}}
 				t.client.challenge.Store(challenge)
+				t.client.refused.Store(challenge)
 				if call := callOf(req.Context()); call != nil {
 					call.refused.Store(challenge)
 				}

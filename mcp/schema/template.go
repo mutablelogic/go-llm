@@ -15,6 +15,13 @@ import (
 // an SVG, or PNG, rather than a path, or URL
 var iconName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.(svg|png)$`)
 
+// reservedAuthParams are the parameters of the URL a person signs in at,
+// which sign-in sets itself, so a template's auth_params can't
+var reservedAuthParams = map[string]struct{}{
+	"response_type": {}, "client_id": {}, "redirect_uri": {}, "scope": {}, "state": {},
+	"code_challenge": {}, "code_challenge_method": {}, "resource": {},
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
@@ -24,12 +31,13 @@ var iconName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.(svg|png)$`)
 // when its sign-in doesn't register clients itself, which the server has,
 // so it's offered
 type ConnectorTemplate struct {
-	Name                   string `json:"name" yaml:"name" help:"The server's name, such as GitHub" example:"GitHub"`
-	Description            string `json:"description,omitempty" yaml:"description" help:"What the server does" optional:""`
-	URL                    string `json:"url" yaml:"url" help:"The URL of the server, of its streamable HTTP, or SSE, transport" example:"https://api.githubcopilot.com/mcp/"`
-	ClientIDCredential     string `json:"client_id_credential,omitempty" yaml:"client_id_credential" help:"Name of the credential holding the identifier of the client the server is signed in to with" example:"GITHUB_CLIENT_ID" optional:""`
-	ClientSecretCredential string `json:"client_secret_credential,omitempty" yaml:"client_secret_credential" help:"Name of the credential holding the client's secret" example:"GITHUB_CLIENT_SECRET" optional:""`
-	Icon                   string `json:"icon,omitempty" yaml:"icon" help:"The file name of the server's logo, among the web UI's connector icons, at icon/connector/" example:"github.svg" optional:""`
+	Name                   string            `json:"name" yaml:"name" help:"The server's name, such as GitHub" example:"GitHub"`
+	Description            string            `json:"description,omitempty" yaml:"description" help:"What the server does" optional:""`
+	URL                    string            `json:"url" yaml:"url" help:"The URL of the server, of its streamable HTTP, or SSE, transport" example:"https://api.githubcopilot.com/mcp/"`
+	ClientIDCredential     string            `json:"client_id_credential,omitempty" yaml:"client_id_credential" help:"Name of the credential holding the identifier of the client the server is signed in to with" example:"GITHUB_CLIENT_ID" optional:""`
+	ClientSecretCredential string            `json:"client_secret_credential,omitempty" yaml:"client_secret_credential" help:"Name of the credential holding the client's secret" example:"GITHUB_CLIENT_SECRET" optional:""`
+	Icon                   string            `json:"icon,omitempty" yaml:"icon" help:"The file name of the server's logo, among the web UI's connector icons, at icon/connector/" example:"github.svg" optional:""`
+	AuthParams             map[string]string `json:"auth_params,omitempty" yaml:"auth_params" help:"Parameters added to the URL a person signs in at, with the template's client, such as prompt=consent, so Google issues a refresh token each time" optional:""`
 }
 
 // ConnectorTemplateList is the templates of the connectors which can be
@@ -51,6 +59,11 @@ func (t ConnectorTemplate) Validate() error {
 		return llm.ErrBadParameter.Withf("template %q: %v", t.Name, err)
 	} else if t.Icon != "" && !iconName.MatchString(t.Icon) {
 		return llm.ErrBadParameter.Withf("template %q: icon %q isn't the file name of an SVG, or PNG", t.Name, t.Icon)
+	}
+	for key := range t.AuthParams {
+		if _, reserved := reservedAuthParams[key]; reserved || strings.TrimSpace(key) == "" {
+			return llm.ErrBadParameter.Withf("template %q: auth_params can't set %q", t.Name, key)
+		}
 	}
 	return nil
 }

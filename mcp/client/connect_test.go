@@ -19,9 +19,9 @@ import (
 	client "github.com/mutablelogic/go-client"
 	llm "github.com/mutablelogic/go-llm"
 	test "github.com/mutablelogic/go-llm/mcp/test"
-	oauth2 "golang.org/x/oauth2"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
+	oauth2 "golang.org/x/oauth2"
 )
 
 // setKeepAlive sets how often a server is pinged, until the test ends
@@ -283,14 +283,17 @@ func Test_UnrefreshableToken(t *testing.T) {
 			assert.Nil(t, c.Required())
 
 			// Once it's expired, a call needs it to be signed in to again,
-			// so it's disconnected, and isn't connected again. Over SSE, the
-			// call's failed request can end the session first, so it's its
-			// connection which says so.
+			// so it's disconnected, and says so, even over SSE, whose call's
+			// failed request can end the session first, and isn't connected
+			// again
 			expired.Store(true)
 			_, err = c.CallTool(ctx, "echo", nil)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "needs to be authorized")
-			require.Eventually(t, func() bool { return !c.Connected() }, 5*time.Second, 5*time.Millisecond)
+			require.Eventually(t, func() bool {
+				server, err := c.Status()
+				return server == nil && authclient.AsAuthError(err) != nil
+			}, 5*time.Second, 5*time.Millisecond, "its session's end says it needs to be signed in to")
 			err = c.Connect(ctx)
 			require.Error(t, err)
 			assert.NotNil(t, authclient.AsAuthError(err), "it says how it's authorized")

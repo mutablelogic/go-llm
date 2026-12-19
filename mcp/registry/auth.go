@@ -160,11 +160,18 @@ func (r *Registry) Authorize(ctx context.Context, name, callback string) (string
 		return "", err
 	}
 	// It asks for a refresh token, as Google issues one only when it's
-	// asked, with access_type=offline, and only as it's consented to, with
-	// prompt=consent, rather than once for each of its client's users, whose
-	// connectors share it, which other servers ignore, as RFC 6749 has them
-	// ignore what they don't know
-	return config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource), oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent")), nil
+	// asked, with access_type=offline, which other servers ignore, as RFC
+	// 6749 has them ignore what they don't know, and with its template's
+	// parameters, when it's signed in to with the template's client, such as
+	// Google's prompt=consent, as Google issues a refresh token only the
+	// first time a person consents to a client, which connectors share
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", resource), oauth2.AccessTypeOffline}
+	if template := r.templateOf(connector.URL); template != nil && template.ClientIDCredential == connector.ClientIDCredential {
+		for key, value := range template.AuthParams {
+			opts = append(opts, oauth2.SetAuthURLParam(key, value))
+		}
+	}
+	return config.AuthCodeURL(state, opts...), nil
 }
 
 // Callback completes the authorization the state is of, with the code, which

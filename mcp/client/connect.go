@@ -88,6 +88,7 @@ func (c *Client) Connect(ctx context.Context) error {
 // waiting for it are given
 func (c *Client) connect(ctx context.Context, a *attempt) (*sdkmcp.Implementation, error) {
 	c.challenge.Store(nil)
+	c.refused.Store(nil)
 	if required := c.required.Load(); required != nil {
 		// A call needed it to be authorized, so it isn't connected again
 		// without a token, which another client of the server has
@@ -367,7 +368,11 @@ func (c *Client) wait(session *sdkmcp.ClientSession) {
 	c.mu.Lock()
 	ended := c.session == session
 	if ended {
-		switch {
+		switch refused := c.refused.Load(); {
+		case refused != nil && authclient.AsAuthError(c.err) == nil:
+			// Its token couldn't be refreshed, such as as a call's failed
+			// request ended it, as SSE's can, before the call returned
+			err = llm.ErrServiceUnavailable.Withf("%s needs to be authorized: %w", c.endpoint, refused)
 		case c.err != nil:
 			// Why, as the keep-alive closed it
 			err = c.err
